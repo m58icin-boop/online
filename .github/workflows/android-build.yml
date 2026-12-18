@@ -34,6 +34,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Resolve version info
         id: ver
@@ -79,20 +81,17 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > my-upload-key.jks
             echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "mode=release" >> "$GITHUB_OUTPUT"
             echo "Release signing configured."
           else
             if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-              base64 --decode debug.keystore.base64 > debug.keystore
+              tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
             fi
             echo "mode=debug" >> "$GITHUB_OUTPUT"
             echo "Using consistent debug.keystore signing for seamless auto-updates."
           fi
-
-      - name: Make gradlew executable
-        run: chmod +x gradlew
 
       - name: Build APK
         shell: bash
@@ -100,17 +99,24 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            echo "gradlew not found; using Gradle 9.3.1 installed by setup-gradle."
+            GRADLE_CMD="gradle"
+          fi
           VER_NAME="${{ steps.ver.outputs.version_name }}"
           VER_CODE="${{ steps.ver.outputs.version_code }}"
           REPO="${{ github.repository }}"
           if [ "${{ steps.sign.outputs.mode }}" = "release" ]; then
-            ./gradlew :app:assembleRelease --no-daemon \
+            "$GRADLE_CMD" :app:assembleRelease --no-daemon \
               -PappVersionName="$VER_NAME" \
               -PappVersionCode="$VER_CODE" \
               -PgithubRepo="$REPO"
             cp app/build/outputs/apk/release/app-release.apk "kesif-adasi-v${VER_NAME}.apk"
           else
-            ./gradlew :app:assembleDebug --no-daemon \
+            "$GRADLE_CMD" :app:assembleDebug --no-daemon \
               -PappVersionName="$VER_NAME" \
               -PappVersionCode="$VER_CODE" \
               -PgithubRepo="$REPO"
