@@ -1,7 +1,11 @@
 package com.example.network
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DataSnapshot
@@ -23,7 +27,10 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.audio.AudioDeviceModule
+import org.webrtc.audio.JavaAudioDeviceModule
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 data class VoiceChatUiState(
     val isVoiceEnabled: Boolean = true,
@@ -36,9 +43,11 @@ data class VoiceChatUiState(
 
 /**
  * Free P2P WebRTC voice chat (max 4 players -> 3 peer connections per device).
- * Uses Firebase Realtime Database solely for lightweight SDP / ICE signaling (Spark plan).
- * - Automatically connects when entering a room (once RECORD_AUDIO permission is granted).
- * - Players can toggle microphone mute or completely close voice chat at any time.
+ * Fixes applied:
+ * - Never permanently skips attaching Firebase RTC listener when mic permission is granted later.
+ * - Buffers remote ICE candidates until remoteDescription is set so ICE completes reliably.
+ * - Sends SDP offer/answer only inside setLocalDescription.onSetSuccess() to prevent races.
+ * - Uses JavaAudioDeviceModule + proper AudioFocus + Android 12+ setCommunicationDevice speaker routing.
  */
 class VoiceChatManager(private val context: Context) {
 
@@ -49,12 +58,17 @@ class VoiceChatManager(private val context: Context) {
     val state: StateFlow<VoiceChatUiState> = _state.asStateFlow()
 
     private var factory: PeerConnectionFactory? = null
+    private var audioDeviceModule: AudioDeviceModule? = null
     private var localAudioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
     private val peers = ConcurrentHashMap<String, PeerConnection>()
     private val initiatedPeers = ConcurrentHashMap.newKeySet<String>()
     private val appliedRemoteSdp = ConcurrentHashMap<String, String>()
     private val appliedIceKeys = ConcurrentHashMap.newKeySet<String>()
+    private val pendingIceCandidates = ConcurrentHashMap<String, CopyOnWriteArrayList<IceCandidate>>()
+    private val remoteDescReady = ConcurrentHashMap.newKeySet<String>()
 
     private var currentRoomCode: String = ""
     private var currentSelfUid: String = ""
@@ -64,7 +78,10 @@ class VoiceChatManager(private val context: Context) {
 
     private val iceServers = listOf(
         PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-        PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+        PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+        PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+        PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
+        PeerConnection.IceServer.builder("stun:global.stun.twilio.com:3478").createIceServer()
     )
 
     fun setPermissionGranted(granted: Boolean) {
@@ -83,7 +100,14 @@ class VoiceChatManager(private val context: Context) {
     }
 
     fun joinRoomVoice(roomCode: String, selfUid: String, cloudBackend: Boolean) {
-        if (currentRoomCode == roomCode && currentSelfUid == selfUid) return
+        // Only skip if we are ALREADY actively listening on this exact room & user
+        if (currentRoomCode == roomCode &&
+            currentSelfUid == selfUid &&
+            isCloudMode == cloudBackend &&
+            inboxListener != null
+        ) {
+            return
+        }
         leaveRoomVoice()
 
         currentRoomCode = roomCode
@@ -91,7 +115,7 @@ class VoiceChatManager(private val context: Context) {
         isCloudMode = cloudBackend
 
         val st = _state.value
-        if (!cloudBackend || !st.hasMicPermission || !st.isVoiceEnabled) {
+        if (!cloudBackend || !st.hasMicPermission || !st.isVoiceEnabled || selfUid.isBlank()) {
             _state.update {
                 it.copy(
                     isCloudActive = cloudBackend,
@@ -99,7 +123,8 @@ class VoiceChatManager(private val context: Context) {
                     statusTextTr = when {
                         !st.isVoiceEnabled -> "Sesli sohbet kapalı"
                         !st.hasMicPermission -> "Mikrofon izni gerekli"
-                        else -> "Yerel mod (ses hazır)"
+                        !cloudBackend -> "Yerel mod (ses hazır)"
+                        else -> "Sesli sohbet bekleniyor"
                     }
                 )
             }
@@ -107,8 +132,6 @@ class VoiceChatManager(private val context: Context) {
         }
 
         try {
-            // Keep WebRTC lazy until another player joins the room so creating a solo lobby
-            // never triggers native audio initialization or hijacks speakerphone mode prematurely.
             val root = FirebaseDatabase.getInstance().getReference("rooms").child(roomCode).child("rtc")
             rtcRef = root
             val inbox = root.child(selfUid)
@@ -125,6 +148,7 @@ class VoiceChatManager(private val context: Context) {
                 override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
                 override fun onCancelled(error: DatabaseError) {
                     Log.w(TAG, "RTC signaling cancelled: ${error.message}")
+                    _state.update { it.copy(statusTextTr = "Ses sinyali reddedildi: ${error.message}") }
                 }
             }
             inboxListener = listener
@@ -133,7 +157,7 @@ class VoiceChatManager(private val context: Context) {
             _state.update {
                 it.copy(
                     isCloudActive = true,
-                    statusTextTr = if (it.isMicMuted) "Mikrofon sessizde" else "Sesli sohbet hazır"
+                    statusTextTr = if (it.isMicMuted) "Mikrofon sessizde" else "Sesli sohbet açık (dinleniyor)"
                 )
             }
         } catch (t: Throwable) {
@@ -142,7 +166,7 @@ class VoiceChatManager(private val context: Context) {
             _state.update {
                 it.copy(
                     isCloudActive = false,
-                    statusTextTr = "Sesli sohbet başlatılamadı"
+                    statusTextTr = "Ses başlatılamadı"
                 )
             }
         }
@@ -152,13 +176,18 @@ class VoiceChatManager(private val context: Context) {
         if (!isCloudMode || currentRoomCode.isEmpty() || !_state.value.isVoiceEnabled || !_state.value.hasMicPermission) {
             return
         }
+        // If listener was never attached (e.g., permission granted slightly late), attach now!
+        if (inboxListener == null && currentSelfUid.isNotBlank()) {
+            joinRoomVoice(currentRoomCode, currentSelfUid, cloudBackend = true)
+        }
         val activeOthers = memberUids.filter { it != currentSelfUid && it.isNotBlank() }.toSet()
 
-        // Tear down disconnected peers
         peers.keys.filter { it !in activeOthers }.forEach { leftUid ->
             peers.remove(leftUid)?.close()
             initiatedPeers.remove(leftUid)
             appliedRemoteSdp.remove(leftUid)
+            remoteDescReady.remove(leftUid)
+            pendingIceCandidates.remove(leftUid)
             appliedIceKeys.removeAll { it.startsWith("$leftUid:") }
         }
 
@@ -173,7 +202,6 @@ class VoiceChatManager(private val context: Context) {
         }
         enableVoiceAudioRouting()
 
-        // Connect to new peers (lexicographically lower UID sends initial offer to avoid glare)
         activeOthers.forEach { peerUid ->
             if (!peers.containsKey(peerUid)) {
                 runCatching {
@@ -198,6 +226,7 @@ class VoiceChatManager(private val context: Context) {
                 statusTextTr = when {
                     !it.isVoiceEnabled -> "Sesli sohbet kapalı"
                     nextMuted -> "Mikrofon sessizde"
+                    it.connectedPeerCount > 0 -> "Sesli bağlı: ${it.connectedPeerCount} kişi"
                     else -> "Sesli sohbet açık"
                 }
             )
@@ -222,7 +251,6 @@ class VoiceChatManager(private val context: Context) {
             val code = currentRoomCode
             val uid = currentSelfUid
             if (code.isNotEmpty() && uid.isNotEmpty() && isCloudMode && _state.value.hasMicPermission) {
-                currentRoomCode = ""
                 joinRoomVoice(code, uid, cloudBackend = true)
             }
         } else {
@@ -247,15 +275,17 @@ class VoiceChatManager(private val context: Context) {
         runCatching { localAudioTrack?.dispose() }
         runCatching { localAudioSource?.dispose() }
         runCatching { factory?.dispose() }
+        runCatching { audioDeviceModule?.release() }
         localAudioTrack = null
         localAudioSource = null
         factory = null
+        audioDeviceModule = null
     }
 
     private fun teardownConnectionsOnly() {
         inboxListener?.let { listener ->
             if (currentRoomCode.isNotEmpty() && currentSelfUid.isNotEmpty()) {
-                rtcRef?.child(currentSelfUid)?.removeEventListener(listener)
+                runCatching { rtcRef?.child(currentSelfUid)?.removeEventListener(listener) }
             }
         }
         inboxListener = null
@@ -264,6 +294,8 @@ class VoiceChatManager(private val context: Context) {
         peers.clear()
         initiatedPeers.clear()
         appliedRemoteSdp.clear()
+        remoteDescReady.clear()
+        pendingIceCandidates.clear()
         appliedIceKeys.clear()
         localAudioTrack?.setEnabled(false)
         restoreAudioRouting()
@@ -281,7 +313,19 @@ class VoiceChatManager(private val context: Context) {
                     .setEnableInternalTracer(false)
                     .createInitializationOptions()
             )
-            val createdFactory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+            val adm = runCatching {
+                JavaAudioDeviceModule.builder(appContext)
+                    .setUseHardwareAcousticEchoCanceler(true)
+                    .setUseHardwareNoiseSuppressor(true)
+                    .createAudioDeviceModule()
+            }.getOrNull()
+            audioDeviceModule = adm
+
+            val fb = PeerConnectionFactory.builder()
+            if (adm != null) {
+                fb.setAudioDeviceModule(adm)
+            }
+            val createdFactory = fb.createPeerConnectionFactory()
             val audioConstraints = MediaConstraints().apply {
                 mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
                 mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
@@ -306,12 +350,13 @@ class VoiceChatManager(private val context: Context) {
         val f = factory ?: return null
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         val pc = f.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
                 val payload = mapOf(
                     "kind" to "ice",
-                    "sdpMid" to candidate.sdpMid,
+                    "sdpMid" to (candidate.sdpMid ?: "0"),
                     "sdpMLineIndex" to candidate.sdpMLineIndex,
                     "sdp" to candidate.sdp,
                     "ts" to System.currentTimeMillis()
@@ -320,13 +365,17 @@ class VoiceChatManager(private val context: Context) {
             }
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+                Log.i(TAG, "Peer $peerUid state -> $newState")
                 updatePeerCount()
             }
 
             override fun onSignalingChange(s: PeerConnection.SignalingState) = Unit
+
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) {
+                Log.i(TAG, "Peer $peerUid ICE -> $s")
                 updatePeerCount()
             }
+
             override fun onIceConnectionReceivingChange(b: Boolean) = Unit
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) = Unit
             override fun onIceCandidatesRemoved(arr: Array<out IceCandidate>) = Unit
@@ -335,7 +384,13 @@ class VoiceChatManager(private val context: Context) {
             override fun onDataChannel(dc: DataChannel) = Unit
             override fun onRenegotiationNeeded() = Unit
             override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
-                receiver.track()?.setEnabled(true)
+                val track = receiver.track()
+                if (track is AudioTrack) {
+                    track.setEnabled(true)
+                    track.setVolume(1.5)
+                } else {
+                    track?.setEnabled(true)
+                }
             }
         }) ?: return null
 
@@ -353,15 +408,25 @@ class VoiceChatManager(private val context: Context) {
         }
         pc.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription) {
-                pc.setLocalDescription(SimpleSdpObserver(), desc)
-                val offerMap = mapOf(
-                    "type" to "offer",
-                    "sdp" to desc.description,
-                    "ts" to System.currentTimeMillis()
-                )
-                rtcRef?.child(peerUid)?.child(currentSelfUid)?.updateChildren(offerMap)
+                pc.setLocalDescription(object : SimpleSdpObserver() {
+                    override fun onSetSuccess() {
+                        val offerMap = mapOf(
+                            "type" to "offer",
+                            "sdp" to desc.description,
+                            "ts" to System.currentTimeMillis()
+                        )
+                        rtcRef?.child(peerUid)?.child(currentSelfUid)?.updateChildren(offerMap)
+                    }
+                }, desc)
             }
         }, constraints)
+    }
+
+    private fun drainPendingIce(senderUid: String, pc: PeerConnection) {
+        val queue = pendingIceCandidates.remove(senderUid) ?: return
+        queue.forEach { cand ->
+            runCatching { pc.addIceCandidate(cand) }
+        }
     }
 
     private fun handleSignal(snapshot: DataSnapshot) {
@@ -374,24 +439,30 @@ class VoiceChatManager(private val context: Context) {
         val type = snapshot.child("type").getValue(String::class.java)
         val sdp = snapshot.child("sdp").getValue(String::class.java)
         val sdpKey = if (type != null && sdp != null) "$type:${sdp.hashCode()}" else null
+
         if (type == "offer" && sdp != null && appliedRemoteSdp[senderUid] != sdpKey) {
             appliedRemoteSdp[senderUid] = sdpKey!!
             val remoteOffer = SessionDescription(SessionDescription.Type.OFFER, sdp)
             pc.setRemoteDescription(object : SimpleSdpObserver() {
                 override fun onSetSuccess() {
+                    remoteDescReady.add(senderUid)
+                    drainPendingIce(senderUid, pc)
                     val constraints = MediaConstraints().apply {
                         mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
                         mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
                     }
                     pc.createAnswer(object : SimpleSdpObserver() {
                         override fun onCreateSuccess(answerDesc: SessionDescription) {
-                            pc.setLocalDescription(SimpleSdpObserver(), answerDesc)
-                            val answerMap = mapOf(
-                                "type" to "answer",
-                                "sdp" to answerDesc.description,
-                                "ts" to System.currentTimeMillis()
-                            )
-                            rtcRef?.child(senderUid)?.child(currentSelfUid)?.updateChildren(answerMap)
+                            pc.setLocalDescription(object : SimpleSdpObserver() {
+                                override fun onSetSuccess() {
+                                    val answerMap = mapOf(
+                                        "type" to "answer",
+                                        "sdp" to answerDesc.description,
+                                        "ts" to System.currentTimeMillis()
+                                    )
+                                    rtcRef?.child(senderUid)?.child(currentSelfUid)?.updateChildren(answerMap)
+                                }
+                            }, answerDesc)
                         }
                     }, constraints)
                 }
@@ -399,17 +470,26 @@ class VoiceChatManager(private val context: Context) {
         } else if (type == "answer" && sdp != null && appliedRemoteSdp[senderUid] != sdpKey) {
             appliedRemoteSdp[senderUid] = sdpKey!!
             val remoteAnswer = SessionDescription(SessionDescription.Type.ANSWER, sdp)
-            pc.setRemoteDescription(SimpleSdpObserver(), remoteAnswer)
+            pc.setRemoteDescription(object : SimpleSdpObserver() {
+                override fun onSetSuccess() {
+                    remoteDescReady.add(senderUid)
+                    drainPendingIce(senderUid, pc)
+                }
+            }, remoteAnswer)
         }
 
-        // Process newly arrived ICE candidates attached under sender node
         snapshot.children.forEach { child ->
             val key = child.key ?: return@forEach
             if (key.startsWith("ice_") && appliedIceKeys.add("$senderUid:$key")) {
                 val candSdp = child.child("sdp").getValue(String::class.java) ?: return@forEach
                 val mid = child.child("sdpMid").getValue(String::class.java) ?: "0"
                 val lineIdx = (child.child("sdpMLineIndex").getValue(Long::class.java) ?: 0L).toInt()
-                pc.addIceCandidate(IceCandidate(mid, lineIdx, candSdp))
+                val ice = IceCandidate(mid, lineIdx, candSdp)
+                if (remoteDescReady.contains(senderUid)) {
+                    runCatching { pc.addIceCandidate(ice) }
+                } else {
+                    pendingIceCandidates.getOrPut(senderUid) { CopyOnWriteArrayList() }.add(ice)
+                }
             }
         }
     }
@@ -419,22 +499,65 @@ class VoiceChatManager(private val context: Context) {
             it.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
                 it.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED
         }
-        _state.update { it.copy(connectedPeerCount = connected) }
+        val checking = peers.values.count {
+            it.iceConnectionState() == PeerConnection.IceConnectionState.CHECKING
+        }
+        _state.update {
+            it.copy(
+                connectedPeerCount = connected,
+                statusTextTr = when {
+                    !it.isVoiceEnabled -> "Sesli sohbet kapalı"
+                    !it.hasMicPermission -> "Mikrofon izni gerekli"
+                    it.isMicMuted -> "Mikrofon sessizde"
+                    connected > 0 -> "Sesli bağlı: $connected arkadaş"
+                    checking > 0 -> "Ses bağlanıyor…"
+                    else -> "Sesli sohbet açık"
+                }
+            )
+        }
     }
 
     @Suppress("DEPRECATION")
     private fun enableVoiceAudioRouting() {
         runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest == null) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(attrs)
+                    .build()
+                audioFocusRequest = req
+                audioManager.requestAudioFocus(req)
+            }
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            audioManager.isSpeakerphoneOn = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val speaker = audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                }
+                if (speaker != null) {
+                    audioManager.setCommunicationDevice(speaker)
+                }
+            } else {
+                audioManager.isSpeakerphoneOn = true
+            }
         }
     }
 
     @Suppress("DEPRECATION")
     private fun restoreAudioRouting() {
         runCatching {
-            audioManager.isSpeakerphoneOn = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                audioManager.isSpeakerphoneOn = false
+            }
             audioManager.mode = AudioManager.MODE_NORMAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            }
         }
     }
 

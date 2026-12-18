@@ -278,38 +278,14 @@ fun GameHudOverlay(
                     .padding(start = 24.dp, bottom = 36.dp)
             )
 
-            // BOTTOM CENTER: Preset phrase & emoji button + shared role switcher
+            // BOTTOM CENTER: Preset phrase & emoji button + voice chat controls
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp),
+                    .padding(bottom = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Multi-role chips when player shares more than 1 role
-                if (hud.selfRoles.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        hud.selfRoles.forEach { role ->
-                            val selected = role == hud.activeRole
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (selected) role.composeColor else GlassDark,
-                                border = if (selected) BorderStroke(2.dp, CloudCream) else null,
-                                modifier = Modifier
-                                    .clickable { onSelectRole(role) }
-                                    .testTag("role_chip_${role.id}")
-                            ) {
-                                Text(
-                                    text = "${role.emoji} ${role.titleTr}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                    color = CloudCream,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Bottom center row: Voice Chat Mute/Toggle + Preset Quick Chat
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

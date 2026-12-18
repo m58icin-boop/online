@@ -146,7 +146,7 @@ class FirebaseRoomService(
             y = 0f,
             z = 2.5f,
             yaw = 0f,
-            roleMask = Role.EXPLORER.bit,
+            roleMask = RoleDistributor.ALL_ROLES_MASK,
             activeRole = Role.EXPLORER.id,
             ready = false,
             moving = false,

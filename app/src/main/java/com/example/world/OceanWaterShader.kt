@@ -225,32 +225,32 @@ class OceanWaterShader {
                 vec3 shallowCol = vec3(0.06, 0.64, 0.74);
                 vec3 skyRefl = vec3(0.56, 0.84, 0.96);
 
-                // Signed distance to all 5 islands for accurate shallow turquoise lagoons & surf foam
-                float dHub = rectDist(v_worldPos.xz, vec2(0.0, 0.0), vec2(11.8, 11.8));
-                float dW = rectDist(v_worldPos.xz, vec2(-22.0, 0.0), vec2(6.5, 6.5));
-                float dN = rectDist(v_worldPos.xz, vec2(0.0, -22.0), vec2(6.7, 6.5));
-                float dE = rectDist(v_worldPos.xz, vec2(22.0, 0.0), vec2(6.5, 6.7));
-                float dS = rectDist(v_worldPos.xz, vec2(0.0, 22.0), vec2(7.1, 6.5));
+                // Signed distance to all 5 expanded islands for accurate turquoise lagoons & surf foam
+                float dHub = rectDist(v_worldPos.xz, vec2(0.0, 0.0), vec2(17.8, 17.8));
+                float dW = rectDist(v_worldPos.xz, vec2(-35.0, 0.0), vec2(9.8, 9.8));
+                float dN = rectDist(v_worldPos.xz, vec2(0.0, -35.0), vec2(10.1, 9.8));
+                float dE = rectDist(v_worldPos.xz, vec2(35.0, 0.0), vec2(9.8, 10.1));
+                float dS = rectDist(v_worldPos.xz, vec2(0.0, 35.0), vec2(10.8, 9.8));
                 float shoreDist = min(dHub, min(min(dW, dN), min(dE, dS)));
 
-                float shallowFactor = 1.0 - smoothstep(0.0, 14.0, shoreDist);
+                float shallowFactor = 1.0 - smoothstep(0.0, 20.0, shoreDist);
                 vec3 baseWater = mix(deepCol, shallowCol, clamp(shallowFactor * 0.9 + v_waveH * 0.85, 0.0, 1.0));
                 vec3 col = mix(baseWater, skyRefl, clamp(fresnel * 0.82, 0.0, 0.78));
 
                 // Shimmering sunlight glints on wave facets
-                float spec = pow(max(dot(N, H), 0.0), 110.0) * 1.65;
-                float broadSpec = pow(max(dot(N, H), 0.0), 20.0) * 0.26;
+                float spec = pow(max(dot(N, H), 0.0), 120.0) * 1.75;
+                float broadSpec = pow(max(dot(N, H), 0.0), 22.0) * 0.28;
                 col += vec3(1.0, 0.95, 0.82) * (spec + broadSpec);
 
                 // Animated shoreline surf foam around every island
-                float waveRing = 0.55 + 0.45 * sin(shoreDist * 2.5 - u_time * 2.6 + r1 * 0.5);
-                float shoreFoam = (1.0 - smoothstep(0.0, 2.2, shoreDist)) * waveRing * 0.85;
+                float waveRing = 0.55 + 0.45 * sin(shoreDist * 2.2 - u_time * 2.6 + r1 * 0.5);
+                float shoreFoam = (1.0 - smoothstep(0.0, 2.8, shoreDist)) * waveRing * 0.88;
                 float crestFoam = smoothstep(0.18, 0.34, v_waveH) * 0.32;
-                col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam + crestFoam, 0.0, 0.82));
+                col = mix(col, vec3(0.95, 0.99, 1.0), clamp(shoreFoam + crestFoam, 0.0, 0.84));
 
                 // Atmospheric distance fog matching SkyDome horizon
                 float camDist = length(u_camPos - v_worldPos);
-                float fogAmount = smoothstep(38.0, 118.0, camDist);
+                float fogAmount = smoothstep(62.0, 180.0, camDist);
                 col = mix(col, u_fogColor, fogAmount);
 
                 gl_FragColor = vec4(col, 0.93);
@@ -262,8 +262,8 @@ class OceanWaterShader {
         if (!shader.isCompiled) {
             Gdx.app.error("OceanShader", "Shader compile error: ${shader.log}")
         }
-        // Lower ocean strictly beneath beaches (-1.56f) so islands never flood or z-fight
-        mesh = buildOceanGrid(gridSize = 72, span = 220f, yLevel = OCEAN_Y_LEVEL)
+        // Lower ocean strictly beneath beaches (-1.56f) spanning wide lagoon horizon
+        mesh = buildOceanGrid(gridSize = 84, span = 320f, yLevel = OCEAN_Y_LEVEL)
     }
 
     fun render(camera: Camera, elapsed: Float) {

@@ -188,21 +188,15 @@ data class RoomSnapshot(
 )
 
 object RoleDistributor {
+    const val ALL_ROLES_MASK = 0b1111 // EXPLORER | BUILDER | HEALER | SAGE
+
     /**
-     * Shares all 4 roles (Explorer, Builder, Healer, Sage) evenly across 1–4 players.
-     * With 2 players, each player receives 2 powers.
-     * With 3 players, player 0 receives 2 powers and players 1–2 receive 1 each.
-     * With 4 players, each player receives 1 unique role.
+     * Grants every player all 4 cooperative powers so anyone can sprint, build bridges,
+     * calm guardians, solve rune puzzles, and ignite crystals without getting blocked.
      */
     fun assignRoleMasks(orderedUids: List<String>): Map<String, Int> {
         if (orderedUids.isEmpty()) return emptyMap()
-        val masks = orderedUids.associateWith { 0 }.toMutableMap()
-        val roles = Role.entries
-        roles.forEachIndexed { index, role ->
-            val targetUid = orderedUids[index % orderedUids.size]
-            masks[targetUid] = (masks[targetUid] ?: 0) or role.bit
-        }
-        return masks
+        return orderedUids.associateWith { ALL_ROLES_MASK }
     }
 
     const val ROOM_CODE_LENGTH = 3

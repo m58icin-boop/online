@@ -45,7 +45,7 @@ class LocalPracticeRoomService(
             y = 0f,
             z = 2.2f,
             yaw = 0f,
-            roleMask = Role.EXPLORER.bit or Role.BUILDER.bit,
+            roleMask = RoleDistributor.ALL_ROLES_MASK,
             activeRole = Role.EXPLORER.id,
             ready = true,
             t = now
@@ -54,11 +54,11 @@ class LocalPracticeRoomService(
             uid = BOT_UID_1,
             name = "Maviş",
             avatar = (avatarId + 2) % 8,
-            x = 1.8f,
+            x = 2.2f,
             y = 0f,
-            z = 2.2f,
+            z = 2.6f,
             yaw = 0f,
-            roleMask = Role.HEALER.bit or Role.SAGE.bit,
+            roleMask = RoleDistributor.ALL_ROLES_MASK,
             activeRole = Role.HEALER.id,
             ready = true,
             emoteId = 1,
@@ -252,15 +252,15 @@ class LocalPracticeRoomService(
                 val bot = snap.players[BOT_UID_1] ?: continue
 
                 // Friendly bot follows player or steps onto the second pressure plate when player stands on Plate A!
-                val playerNearPlateA = hypot(self.x - (-3.8f), self.z - 8.6f) < 2.8f
+                val playerNearPlateA = hypot(self.x - (-5.5f), self.z - 13.5f) < 3.4f
                 val targetX: Float
                 val targetZ: Float
                 if (!snap.meta.gateOpen && playerNearPlateA) {
-                    targetX = 3.8f
-                    targetZ = 8.6f
+                    targetX = 5.5f
+                    targetZ = 13.5f
                 } else {
-                    targetX = self.x + 2.3f
-                    targetZ = self.z + 1.6f
+                    targetX = self.x + 2.8f
+                    targetZ = self.z + 2.0f
                 }
                 val dx = targetX - bot.x
                 val dz = targetZ - bot.z

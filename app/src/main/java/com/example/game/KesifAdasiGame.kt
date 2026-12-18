@@ -89,6 +89,10 @@ class KesifAdasiGame(
             prevCalmMask = 0
             prevCrystalMask = 0
             prevGateOpen = false
+            optimisticBridgeMask = 0
+            optimisticCalmMask = 0
+            optimisticCrystalMask = 0
+            optimisticUntilMs = 0L
             lastActionProcessedTs.clear()
             lastSyncedMeta = RoomMeta()
             inputState.setJoystick(0f, 0f)
@@ -154,6 +158,12 @@ class KesifAdasiGame(
     private var prevCrystalMask = 0
     private var prevGateOpen = false
 
+    // Short-lived optimistic masks so bridge/calm/puzzle/crystal taps respond instantaneously
+    private var optimisticBridgeMask = 0
+    private var optimisticCalmMask = 0
+    private var optimisticCrystalMask = 0
+    private var optimisticUntilMs = 0L
+
     private var lastActionProcessedTs = mutableMapOf<String, Long>()
     private var lastHostSyncMs = 0L
     private var lastSyncedMeta = RoomMeta()
@@ -164,7 +174,7 @@ class KesifAdasiGame(
     override fun create() {
         camera = PerspectiveCamera(50f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
         camera.near = 1.0f
-        camera.far = 220f
+        camera.far = 280f
 
         modelBatch = ModelBatch()
         shadowBatch = ModelBatch(DepthShaderProvider())
@@ -179,13 +189,20 @@ class KesifAdasiGame(
             // Cool sky bounce rim light
             add(DirectionalLight().set(0.34f, 0.54f, 0.78f, 0.65f, -0.35f, 0.68f))
             // Warm golden lantern point light in the central plaza
-            add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 3.8f, 0f, 48f))
+            add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
+            // Warm beacon light atop the coastal lighthouse landmark
+            add(
+                PointLight().set(
+                    1.0f, 0.90f, 0.58f,
+                    IslandWorldData.LIGHTHOUSE_X, 11.4f, IslandWorldData.LIGHTHOUSE_Z, 55f
+                )
+            )
         }
 
-        // Ultra-sharp 2048x2048 real-time shadow map with safe fallback to 1024 / directional light
+        // Ultra-sharp 2048x2048 real-time shadow map covering the enlarged island
         try {
             @Suppress("DEPRECATION")
-            val sl = DirectionalShadowLight(2048, 2048, 58f, 58f, 2f, 110f).apply {
+            val sl = DirectionalShadowLight(2048, 2048, 76f, 76f, 2f, 130f).apply {
                 set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
             }
             shadowLight = sl
@@ -194,7 +211,7 @@ class KesifAdasiGame(
         } catch (t: Throwable) {
             try {
                 @Suppress("DEPRECATION")
-                val sl = DirectionalShadowLight(1024, 1024, 52f, 52f, 2f, 100f).apply {
+                val sl = DirectionalShadowLight(1024, 1024, 68f, 68f, 2f, 120f).apply {
                     set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
                 }
                 shadowLight = sl
@@ -247,13 +264,23 @@ class KesifAdasiGame(
         // Glowing 3D directional guide arrow floating near the player
         guideArrowInstance = ModelInstance(track(factory.createGuideArrow()))
 
-        // Glowing warm lantern posts framing every bridge entrance & Sun Gate plaza
+        // Iconic coastal lighthouse landmark on NE corner of central hub
+        staticInstances.add(
+            ModelInstance(
+                track(factory.createLighthouse()),
+                IslandWorldData.LIGHTHOUSE_X,
+                0f,
+                IslandWorldData.LIGHTHOUSE_Z
+            )
+        )
+
+        // Glowing warm lantern posts framing every wider bridge entrance & Sun Gate plaza
         val lanternModel = track(factory.createLanternPost())
         listOf(
-            -10.2f to -2.6f, -10.2f to 2.6f,
-            10.2f to -2.6f, 10.2f to 2.6f,
-            -2.6f to -10.2f, 2.6f to -10.2f,
-            -4.2f to 11.2f, 4.2f to 11.2f
+            -15.8f to -3.6f, -15.8f to 3.6f,
+            15.8f to -3.6f, 15.8f to 3.6f,
+            -3.6f to -15.8f, 3.6f to -15.8f,
+            -5.6f to 17.5f, 5.6f to 17.5f
         ).forEach { (lx, lz) ->
             staticInstances.add(ModelInstance(lanternModel, lx, 0f, lz))
         }
@@ -402,9 +429,9 @@ class KesifAdasiGame(
             effects3D.update(dt, elapsed, crystalMask = 0b1111, calmMask = 0)
             updateCrystalLights(0b1111, elapsed)
 
-            val orbitAngle = elapsed * 0.13f
-            camera.position.set(sin(orbitAngle) * 34f, 17.5f, cos(orbitAngle) * 34f)
-            camera.lookAt(0f, 1.0f, 0f)
+            val orbitAngle = elapsed * 0.11f
+            camera.position.set(sin(orbitAngle) * 52f, 24f, cos(orbitAngle) * 52f)
+            camera.lookAt(0f, 1.8f, 0f)
             camera.up.set(Vector3.Y)
             camera.update()
 
@@ -420,14 +447,23 @@ class KesifAdasiGame(
         if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
 
         val snapshot = inputState.peekRoomSnapshot()
-        val meta = snapshot?.meta ?: lastSyncedMeta
+        val nowMs = System.currentTimeMillis()
+        if (nowMs > optimisticUntilMs) {
+            optimisticBridgeMask = 0
+            optimisticCalmMask = 0
+            optimisticCrystalMask = 0
+        }
+        val rawMeta = snapshot?.meta ?: lastSyncedMeta
+        val meta = rawMeta.copy(
+            bridgeMask = rawMeta.bridgeMask or optimisticBridgeMask,
+            calmMask = rawMeta.calmMask or optimisticCalmMask,
+            crystalMask = rawMeta.crystalMask or optimisticCrystalMask
+        )
         val isHost = meta.hostUid.isEmpty() || meta.hostUid == selfUid
         val selfRemote = snapshot?.players?.get(selfUid)
 
-        // Deterministically apply shared roles assigned for the room player count
-        val orderedUids = snapshot?.players?.keys?.sorted().orEmpty()
-        val deterministicMasks = RoleDistributor.assignRoleMasks(orderedUids)
-        val effectiveRoleMask = deterministicMasks[selfUid] ?: selfRemote?.roleMask ?: Role.EXPLORER.bit
+        // All 4 cooperative roles are granted to every player simultaneously
+        val effectiveRoleMask = RoleDistributor.ALL_ROLES_MASK
         val myRoles = Role.rolesFromMask(effectiveRoleMask)
 
         inputState.consumeSelectedRole()?.let { picked ->
@@ -470,15 +506,22 @@ class KesifAdasiGame(
             moving = localMoving
         )
         val prompt = IslandWorldData.findNearestInteractable(selfStateNow, meta)
-        if (inputState.consumeAction() && prompt != null) {
+        if (inputState.consumeAction()) {
             idleHintTimer = 0f
             if (prompt.canPerform) {
                 if (prompt.targetId == 9) {
                     dashTimer = 2.6f
                     effects3D.spawnBurst(localPos.x, 0.8f, localPos.z, 0xFFFFB703, count = 14, speed = 4.2f)
                 } else {
+                    // Instant optimistic visual + collision update so actions feel crisp on every device
+                    val optUpdated = applyActionToMeta(prompt.kind, prompt.targetId, meta)
+                    optimisticBridgeMask = optimisticBridgeMask or optUpdated.bridgeMask
+                    optimisticCalmMask = optimisticCalmMask or optUpdated.calmMask
+                    optimisticCrystalMask = optimisticCrystalMask or optUpdated.crystalMask
+                    optimisticUntilMs = System.currentTimeMillis() + 2500L
+
                     if (isHost) {
-                        applyHostAction(prompt.kind, prompt.targetId, meta)
+                        applyHostAction(prompt.kind, prompt.targetId, optUpdated)
                     } else {
                         networkScope.launch {
                             repository.sendAction(roomCode, prompt.kind, prompt.targetId)
@@ -515,8 +558,8 @@ class KesifAdasiGame(
                 val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
                 val sinY = sin(camYawRad).toFloat()
                 val cosY = cos(camYawRad).toFloat()
-                val screenRight = dx * cosY - dz * sinY
-                val screenUp = -dx * sinY - dz * cosY
+                val screenRight = dx * cosY + dz * sinY
+                val screenUp = dx * sinY - dz * cosY
                 guideAngleDeg = Math.toDegrees(atan2(screenRight.toDouble(), screenUp.toDouble())).toFloat()
 
                 val nx = dx / guideDist
@@ -556,8 +599,8 @@ class KesifAdasiGame(
         if (hudPushTimer >= 0.065f) {
             hudPushTimer = 0f
             val bubbles = buildProjectedBubbles()
-            val showHint = idleHintTimer > 5f || prompt?.helperHintTr != null || meta.litCrystalCount == 0
-            val hintMsg = prompt?.helperHintTr ?: IslandWorldData.hintTextById(meta.activeHintId, meta)
+            val showHint = idleHintTimer > 5f || prompt.helperHintTr != null || meta.litCrystalCount == 0
+            val hintMsg = prompt.helperHintTr ?: IslandWorldData.hintTextById(meta.activeHintId, meta)
             onHudUpdate(
                 GameHudSnapshot(
                     litCrystals = meta.litCrystalCount,
@@ -737,21 +780,20 @@ class KesifAdasiGame(
         val jx = inputState.joyX
         val jy = inputState.joyY
         val mag = hypot(jx, jy)
-        if (mag > 0.08f) {
+        if (mag > 0.05f) {
             idleHintTimer = 0f
             localMoving = true
-            val isExplorerSpeed = Role.hasRole(roleMask, Role.EXPLORER)
             val baseSpeed = when {
-                dashTimer > 0f -> 9.8f
-                isExplorerSpeed -> 6.9f
-                else -> 5.7f
+                dashTimer > 0f -> 11.5f
+                else -> 7.8f
             }
             val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
             val sinY = sin(camYawRad).toFloat()
             val cosY = cos(camYawRad).toFloat()
 
-            val worldDirX = jx * cosY + jy * sinY
-            val worldDirZ = -jx * sinY + jy * cosY
+            // Exact camera-basis movement: Right = (cosY, sinY), Up = (sinY, -cosY), Down = (-sinY, cosY)
+            val worldDirX = jx * cosY - jy * sinY
+            val worldDirZ = jx * sinY + jy * cosY
             val norm = hypot(worldDirX, worldDirZ).coerceAtLeast(0.001f)
             val vx = (worldDirX / norm) * baseSpeed * mag.coerceAtMost(1f)
             val vz = (worldDirZ / norm) * baseSpeed * mag.coerceAtMost(1f)
@@ -794,11 +836,13 @@ class KesifAdasiGame(
         var next = currentMeta
         val now = System.currentTimeMillis()
 
+        var processedNewAction = false
         snapshot.actions.forEach { (uid, action) ->
             val lastTs = lastActionProcessedTs[uid] ?: 0L
             if (action.ts > lastTs) {
                 lastActionProcessedTs[uid] = action.ts
                 next = applyActionToMeta(action.kind, action.target, next)
+                processedNewAction = true
             }
         }
 
@@ -823,7 +867,7 @@ class KesifAdasiGame(
             next = next.copy(status = RoomStatus.COMPLETED)
         }
 
-        if (next != lastSyncedMeta && now - lastHostSyncMs > 180L) {
+        if (next != lastSyncedMeta && (processedNewAction || now - lastHostSyncMs > 180L)) {
             lastSyncedMeta = next
             lastHostSyncMs = now
             networkScope.launch {
@@ -834,12 +878,10 @@ class KesifAdasiGame(
 
     private fun applyHostAction(kind: ActionKind, target: Int, meta: RoomMeta) {
         val updated = applyActionToMeta(kind, target, meta)
-        if (updated != meta) {
-            lastSyncedMeta = updated
-            lastHostSyncMs = System.currentTimeMillis()
-            networkScope.launch {
-                repository.updateHostMeta(roomCode, updated)
-            }
+        lastSyncedMeta = updated
+        lastHostSyncMs = System.currentTimeMillis()
+        networkScope.launch {
+            repository.updateHostMeta(roomCode, updated)
         }
     }
 
@@ -941,8 +983,8 @@ class KesifAdasiGame(
 
     private fun updateCamera(dt: Float, meta: RoomMeta) {
         val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
-        val dist = if (meta.isAllCrystalsLit) 20.5f else 13.5f
-        val height = if (meta.isAllCrystalsLit) 12.8f else 8.6f
+        val dist = if (meta.isAllCrystalsLit) 24.0f else 15.0f
+        val height = if (meta.isAllCrystalsLit) 14.5f else 9.4f
         val targetX = localPos.x - sin(camYawRad).toFloat() * dist
         val targetZ = localPos.z + cos(camYawRad).toFloat() * dist
         val smooth = (dt * 7.2f).coerceIn(0f, 1f)

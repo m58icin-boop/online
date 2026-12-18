@@ -700,4 +700,54 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
         head.cone(1.05f, 0.95f, 0.28f, 4)
         return builder.end()
     }
+
+    /**
+     * Scenic striped coastal lighthouse landmark giving the enlarged island an unmistakable silhouette.
+     */
+    fun createLighthouse(): Model {
+        builder.begin()
+        val stoneMat = mat(0xFFD5D0C5, specularStrength = 0.28f, shininess = 20f, texture = textures?.stone, uvScale = 2.0f)
+        val whiteMat = mat(0xFFF8FAFC, specularStrength = 0.35f, shininess = 24f)
+        val coralMat = mat(0xFFE05A47, specularStrength = 0.35f, shininess = 26f)
+        val darkMat = mat(0xFF1E293B, specularStrength = 0.65f, shininess = 42f)
+        val beaconMat = mat(0xFFFFE066, emissiveHex = 0xFFFFB703, specularStrength = 1.0f, shininess = 72f)
+
+        val foundation = builder.part("lhFound", GL20.GL_TRIANGLES, attrs, stoneMat)
+        foundation.setVertexTransform(Matrix4().setToTranslation(0f, 0.55f, 0f))
+        foundation.cylinder(5.2f, 1.1f, 5.8f, 12)
+
+        val tier1 = builder.part("lhT1", GL20.GL_TRIANGLES, attrs, whiteMat)
+        tier1.setVertexTransform(Matrix4().setToTranslation(0f, 2.35f, 0f))
+        tier1.cylinder(3.4f, 2.5f, 4.0f, 12)
+
+        val tier2 = builder.part("lhT2", GL20.GL_TRIANGLES, attrs, coralMat)
+        tier2.setVertexTransform(Matrix4().setToTranslation(0f, 4.65f, 0f))
+        tier2.cylinder(2.9f, 2.1f, 3.4f, 12)
+
+        val tier3 = builder.part("lhT3", GL20.GL_TRIANGLES, attrs, whiteMat)
+        tier3.setVertexTransform(Matrix4().setToTranslation(0f, 6.75f, 0f))
+        tier3.cylinder(2.45f, 2.1f, 2.9f, 12)
+
+        val tier4 = builder.part("lhT4", GL20.GL_TRIANGLES, attrs, coralMat)
+        tier4.setVertexTransform(Matrix4().setToTranslation(0f, 8.75f, 0f))
+        tier4.cylinder(2.15f, 1.9f, 2.45f, 12)
+
+        val deck = builder.part("lhDeck", GL20.GL_TRIANGLES, attrs, darkMat)
+        deck.setVertexTransform(Matrix4().setToTranslation(0f, 9.85f, 0f))
+        deck.cylinder(3.15f, 0.36f, 3.15f, 12)
+
+        val glass = builder.part("lhBeacon", GL20.GL_TRIANGLES, attrs, beaconMat)
+        glass.setVertexTransform(Matrix4().setToTranslation(0f, 10.95f, 0f))
+        glass.cylinder(1.65f, 1.85f, 1.65f, 12)
+
+        val roof = builder.part("lhRoof", GL20.GL_TRIANGLES, attrs, coralMat)
+        roof.setVertexTransform(Matrix4().setToTranslation(0f, 12.65f, 0f))
+        roof.cone(2.6f, 1.75f, 2.6f, 12)
+
+        val spire = builder.part("lhSpire", GL20.GL_TRIANGLES, attrs, darkMat)
+        spire.setVertexTransform(Matrix4().setToTranslation(0f, 13.95f, 0f))
+        spire.cylinder(0.14f, 1.0f, 0.22f, 8)
+
+        return builder.end()
+    }
 }
