@@ -54,13 +54,12 @@ data class UpdateUiState(
 class GitHubUpdateManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("kesif_updater", Context.MODE_PRIVATE)
     private val downloadManager =
         appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
 
     private val _state = MutableStateFlow(
         UpdateUiState(
-            repoSlug = resolveRepoSlug(),
+            repoSlug = BuildConfig.GITHUB_REPO.trim(),
             currentVersion = BuildConfig.VERSION_NAME
         )
     )
@@ -88,41 +87,6 @@ class GitHubUpdateManager(context: Context) {
         receiverRegistered = true
     }
 
-    private fun resolveRepoSlug(): String {
-        val saved = prefs.getString("github_repo", "").orEmpty().trim()
-        if (saved.isNotBlank()) return saved
-        return BuildConfig.GITHUB_REPO.trim()
-    }
-
-    fun normalizeRepoInput(raw: String): String {
-        val cleaned = raw.trim()
-            .removePrefix("https://github.com/")
-            .removePrefix("http://github.com/")
-            .removePrefix("github.com/")
-            .removeSuffix(".git")
-            .trim('/')
-        val parts = cleaned.split("/").filter { it.isNotBlank() }
-        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
-    }
-
-    fun saveRepoSlug(raw: String) {
-        val normalized = normalizeRepoInput(raw)
-        if (normalized.isEmpty()) {
-            _state.update {
-                it.copy(errorMessage = "Geçerli bir GitHub deposu gir (ör: kullanici/kesif-adasi).")
-            }
-            return
-        }
-        prefs.edit().putString("github_repo", normalized).apply()
-        _state.update {
-            it.copy(
-                repoSlug = normalized,
-                errorMessage = null,
-                statusMessage = "Depo kaydedildi: $normalized"
-            )
-        }
-    }
-
     fun openDialog() {
         _state.update {
             it.copy(
@@ -138,7 +102,7 @@ class GitHubUpdateManager(context: Context) {
     }
 
     suspend fun checkForUpdates(silentIfUpToDate: Boolean = false) {
-        val repo = resolveRepoSlug()
+        val repo = BuildConfig.GITHUB_REPO.trim()
         _state.update {
             it.copy(
                 repoSlug = repo,
@@ -151,7 +115,7 @@ class GitHubUpdateManager(context: Context) {
             _state.update {
                 it.copy(
                     isChecking = false,
-                    statusMessage = if (silentIfUpToDate) null else "GitHub deposu henüz tanımlanmadı."
+                    statusMessage = if (silentIfUpToDate) null else "Otomatik güncelleme GitHub üzerinden yayınlanan sürümlerde aktiftir."
                 )
             }
             return

@@ -47,12 +47,12 @@ class FirebaseRoomService(
         val uid = ensureSignedIn().getOrThrow()
         val safeName = RoleDistributor.sanitizeNickname(nickname)
         var chosenCode = ""
-        repeat(8) {
+        for (attempt in 0 until 8) {
             val candidate = RoleDistributor.generateRoomCode()
             val exists = roomRef(candidate).get().await().exists()
             if (!exists) {
                 chosenCode = candidate
-                return@repeat
+                break
             }
         }
         if (chosenCode.isEmpty()) error("Uygun oda kodu bulunamadı. Tekrar deneyin.")
@@ -94,8 +94,8 @@ class FirebaseRoomService(
         // Write meta first so security rules verify hostUid before adding player
         rootRef.child("meta").setValue(metaMap).await()
         val playerRef = rootRef.child("players").child(uid)
-        playerRef.onDisconnect().removeValue()
-        rootRef.child("actions").child(uid).onDisconnect().removeValue()
+        runCatching { playerRef.onDisconnect().removeValue() }
+        runCatching { rootRef.child("actions").child(uid).onDisconnect().removeValue() }
         playerRef.setValue(playerToMap(initialPlayer)).await()
 
         cachedSelfState = initialPlayer
@@ -415,10 +415,10 @@ class FirebaseRoomService(
         uid = snap.child("uid").getValue(String::class.java) ?: snap.key.orEmpty(),
         name = snap.child("name").getValue(String::class.java) ?: "Kaşif",
         avatar = (snap.child("avatar").getValue(Long::class.java) ?: 0L).toInt(),
-        x = (snap.child("x").getValue(Number::class.java)?.toFloat() ?: 0f),
-        y = (snap.child("y").getValue(Number::class.java)?.toFloat() ?: 0f),
-        z = (snap.child("z").getValue(Number::class.java)?.toFloat() ?: 0f),
-        yaw = (snap.child("yaw").getValue(Number::class.java)?.toFloat() ?: 0f),
+        x = readFloat(snap, "x"),
+        y = readFloat(snap, "y"),
+        z = readFloat(snap, "z"),
+        yaw = readFloat(snap, "yaw"),
         roleMask = (snap.child("roleMask").getValue(Long::class.java) ?: 1L).toInt(),
         activeRole = (snap.child("activeRole").getValue(Long::class.java) ?: 0L).toInt(),
         ready = snap.child("ready").getValue(Boolean::class.java) ?: false,
@@ -427,6 +427,13 @@ class FirebaseRoomService(
         emoteTs = snap.child("emoteTs").getValue(Long::class.java) ?: 0L,
         t = snap.child("t").getValue(Long::class.java) ?: 0L
     )
+
+    private fun readFloat(snap: DataSnapshot, key: String): Float =
+        when (val raw = snap.child(key).value) {
+            is Number -> raw.toFloat()
+            is String -> raw.toFloatOrNull() ?: 0f
+            else -> 0f
+        }
 
     private fun normalizeYaw(yaw: Float): Float {
         var result = yaw % 360f

@@ -1,18 +1,31 @@
 package com.example
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -71,6 +84,7 @@ class MainActivity :
     private var hasAutoPromptedMic = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashRecorder()
         savedStateController.performRestore(savedInstanceState)
         super.onCreate(savedInstanceState)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
@@ -200,7 +214,9 @@ class MainActivity :
         }
         if (autoPrompt && hasAutoPromptedMic) return
         hasAutoPromptedMic = true
-        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+        runCatching {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+        }
     }
 
     @Deprecated("Handled via Activity callback for libGDX AndroidApplication")
@@ -216,8 +232,25 @@ class MainActivity :
         }
     }
 
+    private fun installCrashRecorder() {
+        if (crashRecorderInstalled) return
+        crashRecorderInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val trace = Log.getStackTraceString(throwable).take(2000)
+                getSharedPreferences("kesif_crash", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("last_crash", "Thread: ${thread.name}\n$trace")
+                    .commit()
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
     companion object {
         private const val REQ_RECORD_AUDIO = 4102
+        @Volatile private var crashRecorderInstalled = false
     }
 
     override fun onStart() {
@@ -366,10 +399,53 @@ private fun KesifAdasiRoot(
         UpdateDialog(
             state = updateState,
             onDismiss = viewModel::closeUpdateDialog,
-            onSaveRepoAndCheck = viewModel::saveUpdateRepoAndCheck,
             onCheckNow = viewModel::checkUpdatesNow,
             onDownloadAndInstall = viewModel::downloadUpdate,
             onRetryInstall = viewModel::retryInstallUpdate
+        )
+    }
+
+    var lastCrashReport by remember {
+        mutableStateOf(
+            context.getSharedPreferences("kesif_crash", Context.MODE_PRIVATE)
+                .getString("last_crash", null)
+        )
+    }
+    if (!lastCrashReport.isNullOrBlank()) {
+        val reportText = lastCrashReport.orEmpty()
+        AlertDialog(
+            onDismissRequest = {
+                context.getSharedPreferences("kesif_crash", Context.MODE_PRIVATE)
+                    .edit().remove("last_crash").apply()
+                lastCrashReport = null
+            },
+            title = { Text("Son Kapanma Kaydı") },
+            text = {
+                Text(
+                    text = reportText,
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cb?.setPrimaryClip(ClipData.newPlainText("Keşif Adası Crash", reportText))
+                    context.getSharedPreferences("kesif_crash", Context.MODE_PRIVATE)
+                        .edit().remove("last_crash").apply()
+                    lastCrashReport = null
+                }) {
+                    Text("Kopyala")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    context.getSharedPreferences("kesif_crash", Context.MODE_PRIVATE)
+                        .edit().remove("last_crash").apply()
+                    lastCrashReport = null
+                }) {
+                    Text("Kapat")
+                }
+            }
         )
     }
 }

@@ -89,15 +89,6 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun saveUpdateRepoAndCheck(rawRepo: String) {
-        updater.saveRepoSlug(rawRepo)
-        if (updater.state.value.repoSlug.contains("/")) {
-            viewModelScope.launch {
-                updater.checkForUpdates(silentIfUpToDate = false)
-            }
-        }
-    }
-
     fun downloadUpdate(release: GitHubReleaseInfo) = updater.downloadAndInstall(release)
     fun retryInstallUpdate() = updater.retryInstallReadyApk()
 

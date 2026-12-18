@@ -27,14 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,12 +52,11 @@ import java.util.Locale
 fun UpdateDialog(
     state: UpdateUiState,
     onDismiss: () -> Unit,
-    onSaveRepoAndCheck: (String) -> Unit,
     onCheckNow: () -> Unit,
     onDownloadAndInstall: (GitHubReleaseInfo) -> Unit,
     onRetryInstall: () -> Unit
 ) {
-    var repoInput by remember(state.repoSlug) { mutableStateOf(state.repoSlug) }
+    val release = state.availableRelease
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -89,10 +83,10 @@ fun UpdateDialog(
                         Icon(
                             imageVector = Icons.Rounded.SystemUpdate,
                             contentDescription = null,
-                            tint = LagoonBlue
+                            tint = if (release != null) MeadowGreen else LagoonBlue
                         )
                         Text(
-                            text = "Otomatik Güncelleme",
+                            text = if (release != null) "Yeni Sürüm Mevcut!" else "Güncellemeler",
                             style = MaterialTheme.typography.titleLarge,
                             color = DeepLagoonInk
                         )
@@ -107,12 +101,15 @@ fun UpdateDialog(
                 }
 
                 Text(
-                    text = "Mevcut sürüm: v${state.currentVersion}",
+                    text = if (release != null) {
+                        "v${state.currentVersion} → ${release.tagName}"
+                    } else {
+                        "Mevcut sürüm: v${state.currentVersion}"
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = DeepLagoonInk.copy(alpha = 0.78f)
+                    color = DeepLagoonInk.copy(alpha = 0.8f)
                 )
 
-                val release = state.availableRelease
                 if (release != null) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -125,7 +122,7 @@ fun UpdateDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Yeni sürüm: ${release.tagName}",
+                                text = release.title,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = DeepLagoonInk
                             )
@@ -170,124 +167,146 @@ fun UpdateDialog(
 
                 when {
                     state.downloadReadyFile != null -> {
-                        Button(
-                            onClick = onRetryInstall,
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("update_install_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (state.needsUnknownSourcePermission) "İzni Ver ve Kur" else "Şimdi Kur",
-                                color = CloudCream,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-
-                    release != null -> {
-                        Button(
-                            onClick = { onDownloadAndInstall(release) },
-                            enabled = !state.isDownloading,
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("update_download_button")
-                        ) {
-                            if (state.isDownloading) {
-                                CircularProgressIndicator(
-                                    color = CloudCream,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(text = "İndiriliyor…", color = CloudCream)
-                            } else {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("update_later_button")
+                            ) {
+                                Text(text = "Sonra", color = DeepLagoonInk)
+                            }
+                            Button(
+                                onClick = onRetryInstall,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(50.dp)
+                                    .testTag("update_install_button")
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
+                                    imageVector = Icons.Rounded.SystemUpdate,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "İndir ve Güncelle",
+                                    text = if (state.needsUnknownSourcePermission) "İzni Ver" else "Güncelle",
                                     color = CloudCream,
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
                         }
                     }
-                }
 
-                // GitHub repository config (auto-filled by GitHub Actions builds)
-                OutlinedTextField(
-                    value = repoInput,
-                    onValueChange = { repoInput = it },
-                    label = { Text("GitHub Deposu") },
-                    placeholder = { Text("kullanici/kesif-adasi") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("update_repo_input")
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onSaveRepoAndCheck(repoInput) },
-                        enabled = !state.isChecking && repoInput.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("update_save_repo_button")
-                    ) {
-                        Text(text = "Kaydet", color = DeepLagoonInk)
+                    release != null -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                enabled = !state.isDownloading,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("update_later_button")
+                            ) {
+                                Text(text = "Sonra", color = DeepLagoonInk)
+                            }
+                            Button(
+                                onClick = { onDownloadAndInstall(release) },
+                                enabled = !state.isDownloading,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(50.dp)
+                                    .testTag("update_download_button")
+                            ) {
+                                if (state.isDownloading) {
+                                    CircularProgressIndicator(
+                                        color = CloudCream,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(text = "İndiriliyor…", color = CloudCream)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Güncelle",
+                                        color = CloudCream,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    Button(
-                        onClick = onCheckNow,
-                        enabled = !state.isChecking,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = LagoonBlue),
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .height(48.dp)
-                            .testTag("update_check_button")
-                    ) {
-                        if (state.isChecking) {
-                            CircularProgressIndicator(
-                                color = CloudCream,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Kontrol Et", color = CloudCream)
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("update_close_button")
+                            ) {
+                                Text(text = "Kapat", color = DeepLagoonInk)
+                            }
+                            Button(
+                                onClick = onCheckNow,
+                                enabled = !state.isChecking,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = LagoonBlue),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(48.dp)
+                                    .testTag("update_check_button")
+                            ) {
+                                if (state.isChecking) {
+                                    CircularProgressIndicator(
+                                        color = CloudCream,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = "Kontrol Et", color = CloudCream)
+                                }
+                            }
                         }
                     }
                 }
 
                 Text(
-                    text = "GitHub Actions ile etiketlenen her yeni sürüm (ör. v1.0.1) burada otomatik görünür.",
+                    text = if (release != null) {
+                        "Sonra derseniz ana menüdeki 'Güncelle!' etiketinden istediğiniz zaman yükleyebilirsiniz."
+                    } else {
+                        "Yeni sürüm yayınlandığında uygulama açılışında otomatik olarak pencere açılır."
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
                     color = Color(0xFF4D6B7D)
                 )

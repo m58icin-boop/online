@@ -106,35 +106,45 @@ class VoiceChatManager(private val context: Context) {
             return
         }
 
-        ensureWebRtcInitialized()
-        enableVoiceAudioRouting()
+        try {
+            // Keep WebRTC lazy until another player joins the room so creating a solo lobby
+            // never triggers native audio initialization or hijacks speakerphone mode prematurely.
+            val root = FirebaseDatabase.getInstance().getReference("rooms").child(roomCode).child("rtc")
+            rtcRef = root
+            val inbox = root.child(selfUid)
+            val listener = object : ChildEventListener {
+                override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                    handleSignal(snapshot)
+                }
 
-        val root = FirebaseDatabase.getInstance().getReference("rooms").child(roomCode).child("rtc")
-        rtcRef = root
-        val inbox = root.child(selfUid)
-        val listener = object : ChildEventListener {
-            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
-                handleSignal(snapshot)
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
+                    handleSignal(snapshot)
+                }
+
+                override fun onChildRemoved(snapshot: DataSnapshot) = Unit
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w(TAG, "RTC signaling cancelled: ${error.message}")
+                }
             }
+            inboxListener = listener
+            inbox.addChildEventListener(listener)
 
-            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {
-                handleSignal(snapshot)
+            _state.update {
+                it.copy(
+                    isCloudActive = true,
+                    statusTextTr = if (it.isMicMuted) "Mikrofon sessizde" else "Sesli sohbet hazır"
+                )
             }
-
-            override fun onChildRemoved(snapshot: DataSnapshot) = Unit
-            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
-            override fun onCancelled(error: DatabaseError) {
-                Log.w(TAG, "RTC signaling cancelled: ${error.message}")
+        } catch (t: Throwable) {
+            Log.e(TAG, "joinRoomVoice failed: ${t.message}", t)
+            teardownConnectionsOnly()
+            _state.update {
+                it.copy(
+                    isCloudActive = false,
+                    statusTextTr = "Sesli sohbet başlatılamadı"
+                )
             }
-        }
-        inboxListener = listener
-        inbox.addChildEventListener(listener)
-
-        _state.update {
-            it.copy(
-                isCloudActive = true,
-                statusTextTr = if (it.isMicMuted) "Mikrofon sessizde" else "Sesli sohbet açık"
-            )
         }
     }
 
@@ -152,12 +162,27 @@ class VoiceChatManager(private val context: Context) {
             appliedIceKeys.removeAll { it.startsWith("$leftUid:") }
         }
 
+        if (activeOthers.isEmpty()) {
+            updatePeerCount()
+            return
+        }
+
+        if (!ensureWebRtcInitialized()) {
+            _state.update { it.copy(statusTextTr = "Sesli sohbet bu cihazda kullanılamıyor") }
+            return
+        }
+        enableVoiceAudioRouting()
+
         // Connect to new peers (lexicographically lower UID sends initial offer to avoid glare)
         activeOthers.forEach { peerUid ->
             if (!peers.containsKey(peerUid)) {
-                val pc = createPeerConnection(peerUid) ?: return@forEach
-                if (currentSelfUid < peerUid && initiatedPeers.add(peerUid)) {
-                    createAndSendOffer(peerUid, pc)
+                runCatching {
+                    val pc = createPeerConnection(peerUid) ?: return@runCatching
+                    if (currentSelfUid < peerUid && initiatedPeers.add(peerUid)) {
+                        createAndSendOffer(peerUid, pc)
+                    }
+                }.onFailure { err ->
+                    Log.e(TAG, "syncPeers error for $peerUid: ${err.message}", err)
                 }
             }
         }
@@ -245,12 +270,12 @@ class VoiceChatManager(private val context: Context) {
         _state.update { it.copy(connectedPeerCount = 0) }
     }
 
-    private fun ensureWebRtcInitialized() {
+    private fun ensureWebRtcInitialized(): Boolean {
         if (factory != null) {
             localAudioTrack?.setEnabled(!_state.value.isMicMuted && _state.value.isVoiceEnabled)
-            return
+            return true
         }
-        try {
+        return try {
             PeerConnectionFactory.initialize(
                 PeerConnectionFactory.InitializationOptions.builder(appContext)
                     .setEnableInternalTracer(false)
@@ -270,8 +295,10 @@ class VoiceChatManager(private val context: Context) {
             factory = createdFactory
             localAudioSource = source
             localAudioTrack = track
+            true
         } catch (t: Throwable) {
-            Log.e(TAG, "WebRTC initialization failed: ${t.message}")
+            Log.e(TAG, "WebRTC initialization failed: ${t.message}", t)
+            false
         }
     }
 
@@ -339,7 +366,9 @@ class VoiceChatManager(private val context: Context) {
 
     private fun handleSignal(snapshot: DataSnapshot) {
         val senderUid = snapshot.key ?: return
-        if (senderUid == currentSelfUid || !_state.value.isVoiceEnabled) return
+        if (senderUid == currentSelfUid || !_state.value.isVoiceEnabled || !_state.value.hasMicPermission) return
+        if (!ensureWebRtcInitialized()) return
+        enableVoiceAudioRouting()
         val pc = peers[senderUid] ?: createPeerConnection(senderUid) ?: return
 
         val type = snapshot.child("type").getValue(String::class.java)
