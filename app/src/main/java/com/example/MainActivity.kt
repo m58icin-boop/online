@@ -106,7 +106,9 @@ class MainActivity :
             g = 8
             b = 8
             a = 8
-            depth = 16
+            depth = 24
+            stencil = 8
+            numSamples = 2
         }
 
         val initialState = viewModel.uiState.value
@@ -184,7 +186,7 @@ class MainActivity :
         val data = intent?.data ?: return
         if (data.scheme == "kesifadasi" && data.host == "join") {
             val code = data.getQueryParameter("code").orEmpty()
-            if (code.length == 4) {
+            if (code.length == 3) {
                 viewModel.applyInviteCode(code)
             }
         }

@@ -17,6 +17,7 @@ import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
 import com.example.network.UpdateUiState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +44,8 @@ data class AppUiState(
     val hud: GameHudSnapshot = GameHudSnapshot(),
     val showQuickChat: Boolean = false,
     val showGuideModal: Boolean = false,
-    val showJoinDialog: Boolean = false
+    val showJoinDialog: Boolean = false,
+    val remainingCodeSeconds: Int = 180
 )
 
 class AppViewModel @JvmOverloads constructor(
@@ -68,6 +70,7 @@ class AppViewModel @JvmOverloads constructor(
     val updateState: StateFlow<UpdateUiState> = updater.state
 
     private var observeJob: Job? = null
+    private var expiryJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -93,8 +96,8 @@ class AppViewModel @JvmOverloads constructor(
     fun retryInstallUpdate() = updater.retryInstallReadyApk()
 
     fun applyInviteCode(code: String) {
-        val digits = code.filter { it.isDigit() }.take(4)
-        if (digits.length == 4 && _uiState.value.screen == AppScreen.MENU) {
+        val digits = code.filter { it.isDigit() }.take(RoleDistributor.ROOM_CODE_LENGTH)
+        if (digits.length == RoleDistributor.ROOM_CODE_LENGTH && _uiState.value.screen == AppScreen.MENU) {
             _uiState.update { it.copy(joinCodeInput = digits, showJoinDialog = true, errorMessage = null) }
         }
     }
@@ -131,7 +134,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun updateJoinCode(raw: String) {
-        val digitsOnly = raw.filter { it.isDigit() }.take(4)
+        val digitsOnly = raw.filter { it.isDigit() }.take(RoleDistributor.ROOM_CODE_LENGTH)
         _uiState.update { it.copy(joinCodeInput = digitsOnly, errorMessage = null) }
     }
 
@@ -249,6 +252,31 @@ class AppViewModel @JvmOverloads constructor(
                         screen = nextScreen
                     )
                 }
+                if (nextScreen == AppScreen.LOBBY && snapshot.meta.expiresAt > 0L) {
+                    startLobbyExpiryTicker(code, snapshot.meta.expiresAt, snapshot.meta.hostUid == uid)
+                } else {
+                    expiryJob?.cancel()
+                    expiryJob = null
+                }
+            }
+        }
+    }
+
+    private fun startLobbyExpiryTicker(code: String, expiresAt: Long, isHost: Boolean) {
+        if (expiryJob?.isActive == true) return
+        expiryJob = viewModelScope.launch {
+            while (true) {
+                val leftMs = expiresAt - System.currentTimeMillis()
+                val leftSec = ((leftMs + 999L) / 1000L).toInt().coerceAtLeast(0)
+                _uiState.update { it.copy(remainingCodeSeconds = leftSec) }
+                if (leftMs <= 0L) {
+                    if (_uiState.value.screen == AppScreen.LOBBY && _uiState.value.roomCode == code) {
+                        finishAndReturnToMenu(deleteRoom = isHost)
+                        _uiState.update { it.copy(errorMessage = "Oda kodunun 3 dakikalık süresi doldu.") }
+                    }
+                    break
+                }
+                delay(1000L)
             }
         }
     }
@@ -302,6 +330,8 @@ class AppViewModel @JvmOverloads constructor(
         val s = _uiState.value
         observeJob?.cancel()
         observeJob = null
+        expiryJob?.cancel()
+        expiryJob = null
         voiceChat.leaveRoomVoice()
         gameInput.pushRoomSnapshot(null)
         _uiState.update {
@@ -338,6 +368,7 @@ class AppViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         observeJob?.cancel()
+        expiryJob?.cancel()
         voiceChat.release()
         updater.release()
         super.onCleared()

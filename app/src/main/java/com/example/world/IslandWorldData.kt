@@ -207,12 +207,52 @@ object IslandWorldData {
     )
 
     val cloudPositions = listOf(
-        Triple(-26f, 13f, -18f),
-        Triple(24f, 15f, -20f),
-        Triple(-18f, 14f, 26f),
-        Triple(22f, 12f, 24f),
-        Triple(0f, 16f, -34f),
-        Triple(0f, 14f, 34f)
+        Triple(-28f, 15f, -20f),
+        Triple(26f, 17f, -22f),
+        Triple(-20f, 16f, 28f),
+        Triple(24f, 14f, 26f),
+        Triple(0f, 18f, -38f),
+        Triple(0f, 16f, 38f),
+        Triple(-40f, 19f, 4f),
+        Triple(42f, 18f, -2f)
+    )
+
+    // Ancient carved ruin pillars flanking paths & crystal shrines (non-blocking)
+    val ruinPillars = listOf(
+        PropPlacement(-5.5f, -5.5f, 1.0f, 15f, false),
+        PropPlacement(5.5f, -5.5f, 0.92f, 75f, false),
+        PropPlacement(-5.5f, 5.5f, 0.95f, 130f, false),
+        PropPlacement(5.5f, 5.5f, 1.05f, 210f, false),
+        PropPlacement(-22.0f, -5.0f, 0.9f, 40f, false),
+        PropPlacement(22.0f, 5.0f, 0.9f, 160f, false)
+    )
+
+    // Lush flowering shrubs adding warm color contrast on meadows
+    val flowerBushes = listOf(
+        PropPlacement(-7.2f, -3.2f, 1.0f, 20f, false),
+        PropPlacement(7.4f, -3.4f, 1.1f, 110f, false),
+        PropPlacement(-7.6f, 4.6f, 0.95f, 65f, false),
+        PropPlacement(7.2f, 6.2f, 1.05f, 200f, false),
+        PropPlacement(-24.2f, -2.5f, 0.9f, 15f, false),
+        PropPlacement(-20.2f, -4.6f, 0.85f, 95f, false),
+        PropPlacement(-3.8f, -21.2f, 0.95f, 40f, false),
+        PropPlacement(3.8f, -21.6f, 0.9f, 145f, false),
+        PropPlacement(23.8f, -3.8f, 0.9f, 70f, false),
+        PropPlacement(20.6f, 3.8f, 0.95f, 250f, false),
+        PropPlacement(-3.6f, 23.6f, 1.0f, 30f, false),
+        PropPlacement(3.8f, 23.2f, 1.0f, 180f, false)
+    )
+
+    // Distant scenic sea-stacks framing the lagoon horizon
+    val seaStacks = listOf(
+        PropPlacement(-44f, -32f, 1.35f, 25f, true),
+        PropPlacement(-38f, 34f, 1.15f, 115f, true),
+        PropPlacement(42f, -34f, 1.45f, 70f, true),
+        PropPlacement(44f, 30f, 1.25f, 210f, false),
+        PropPlacement(-18f, -48f, 1.2f, 155f, true),
+        PropPlacement(24f, 48f, 1.3f, 45f, true),
+        PropPlacement(-54f, 2f, 1.6f, 88f, false),
+        PropPlacement(54f, -4f, 1.5f, 260f, true)
     )
 
     fun isWalkable(x: Float, z: Float, bridgeMask: Int, gateOpen: Boolean): Boolean {

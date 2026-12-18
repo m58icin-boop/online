@@ -147,7 +147,8 @@ data class RoomMeta(
     val plateB: Boolean = false,
     val plateLockUntil: Long = 0L,
     val activeHintId: Int = 0,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val expiresAt: Long = 0L
 ) {
     val litCrystalCount: Int get() = Integer.bitCount(crystalMask and 0b1111)
     val isAllCrystalsLit: Boolean get() = (crystalMask and 0b1111) == 0b1111
@@ -204,8 +205,11 @@ object RoleDistributor {
         return masks
     }
 
+    const val ROOM_CODE_LENGTH = 3
+    const val CODE_TTL_MS = 3L * 60L * 1000L // 3 minutes
+
     fun generateRoomCode(): String {
-        val number = (1000..9999).random()
+        val number = (100..999).random()
         return number.toString()
     }
 

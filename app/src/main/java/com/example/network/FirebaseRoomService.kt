@@ -47,17 +47,21 @@ class FirebaseRoomService(
         val uid = ensureSignedIn().getOrThrow()
         val safeName = RoleDistributor.sanitizeNickname(nickname)
         var chosenCode = ""
-        for (attempt in 0 until 8) {
+        val now = System.currentTimeMillis()
+        for (attempt in 0 until 12) {
             val candidate = RoleDistributor.generateRoomCode()
-            val exists = roomRef(candidate).get().await().exists()
-            if (!exists) {
+            val snap = roomRef(candidate).get().await()
+            val expiredLobby = snap.exists() && run {
+                val meta = parseMeta(snap.child("meta"))
+                meta.status == RoomStatus.LOBBY && meta.expiresAt > 0L && now > meta.expiresAt
+            }
+            if (!snap.exists() || expiredLobby) {
                 chosenCode = candidate
                 break
             }
         }
         if (chosenCode.isEmpty()) error("Uygun oda kodu bulunamadı. Tekrar deneyin.")
 
-        val now = System.currentTimeMillis()
         val metaMap = mapOf(
             "code" to chosenCode,
             "hostUid" to uid,
@@ -71,7 +75,8 @@ class FirebaseRoomService(
             "plateB" to false,
             "plateLockUntil" to 0L,
             "activeHintId" to 0,
-            "updatedAt" to now
+            "updatedAt" to now,
+            "expiresAt" to (now + RoleDistributor.CODE_TTL_MS)
         )
         val initialPlayer = PlayerNetState(
             uid = uid,
@@ -110,7 +115,7 @@ class FirebaseRoomService(
         avatarId: Int
     ): Result<String> = runCatching {
         val code = roomCode.trim()
-        require(code.matches(Regex("^[0-9]{4}$"))) { "Lütfen 4 haneli sayısal oda kodu gir." }
+        require(code.matches(Regex("^[0-9]{3}$"))) { "Lütfen 3 haneli sayısal oda kodu gir." }
 
         val uid = ensureSignedIn().getOrThrow()
         val snapshot = roomRef(code).get().await()
@@ -120,6 +125,9 @@ class FirebaseRoomService(
         val existingPlayers = snapshot.child("players").childrenCount.toInt()
         val alreadyIn = snapshot.child("players").child(uid).exists()
 
+        if (!alreadyIn && meta.status == RoomStatus.LOBBY && meta.expiresAt > 0L && System.currentTimeMillis() > meta.expiresAt) {
+            error("Bu oda kodunun 3 dakikalık süresi dolmuş.")
+        }
         if (!alreadyIn && existingPlayers >= 4) {
             error("Bu oda dolu (en fazla 4 oyuncu).")
         }
@@ -392,7 +400,8 @@ class FirebaseRoomService(
         "plateB" to m.plateB,
         "plateLockUntil" to m.plateLockUntil,
         "activeHintId" to m.activeHintId.coerceIn(0, 20),
-        "updatedAt" to m.updatedAt
+        "updatedAt" to m.updatedAt,
+        "expiresAt" to m.expiresAt
     )
 
     private fun parseMeta(snap: DataSnapshot): RoomMeta = RoomMeta(
@@ -408,7 +417,8 @@ class FirebaseRoomService(
         plateB = snap.child("plateB").getValue(Boolean::class.java) ?: false,
         plateLockUntil = snap.child("plateLockUntil").getValue(Long::class.java) ?: 0L,
         activeHintId = (snap.child("activeHintId").getValue(Long::class.java) ?: 0L).toInt(),
-        updatedAt = snap.child("updatedAt").getValue(Long::class.java) ?: 0L
+        updatedAt = snap.child("updatedAt").getValue(Long::class.java) ?: 0L,
+        expiresAt = snap.child("expiresAt").getValue(Long::class.java) ?: 0L
     )
 
     private fun parsePlayer(snap: DataSnapshot): PlayerNetState = PlayerNetState(

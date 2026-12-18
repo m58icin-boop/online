@@ -1,7 +1,6 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,9 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,8 +63,11 @@ import com.example.ui.theme.LagoonBlue
 import com.example.ui.theme.MeadowGreen
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.SunAmber
+import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Landscape two-column waiting room floating above the live 3D island orbit.
+ */
 @Composable
 fun LobbyScreen(
     state: AppUiState,
@@ -87,315 +87,333 @@ fun LobbyScreen(
     val roleMasks = RoleDistributor.assignRoleMasks(players.map { it.uid })
     val canStart = isHost && players.size >= 2
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(id = R.drawable.img_island_hero),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0x8812344D))
-        )
-
-        Column(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x6612344D))
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Bekleme Odası",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = CloudCream
-                )
-                IconButton(
-                    onClick = onLeave,
-                    modifier = Modifier
-                        .background(CoralBerry, CircleShape)
-                        .testTag("lobby_leave_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
-                        contentDescription = stringResource(id = R.string.btn_leave),
-                        tint = CloudCream
-                    )
-                }
-            }
-
-            // Room Code Badge
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = SunAmber),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp, horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = stringResource(id = R.string.label_room_code).uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = DeepLagoonInk
-                    )
-                    Text(
-                        text = state.roomCode,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 44.sp,
-                            letterSpacing = 10.sp
-                        ),
-                        color = DeepLagoonInk
-                    )
-                    Text(
-                        text = "Arkadaşlarınla bu 4 haneli kodu paylaş! (${players.size}/4 oyuncu)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = DeepLagoonInk,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = onShareInvite,
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DeepLagoonInk,
-                            contentColor = CloudCream
-                        ),
-                        modifier = Modifier.testTag("lobby_invite_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Arkadaşını davet et",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Davet Gönder",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-
-            // Auto-connected Voice Chat control card
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (voiceState.isVoiceEnabled && !voiceState.isMicMuted && voiceState.hasMicPermission) {
-                        MeadowGreen
-                    } else {
-                        Color(0xCC12344D)
-                    }
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "🎙️ ${voiceState.statusTextTr}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CloudCream
-                        )
-                        Text(
-                            text = if (voiceState.isCloudActive) {
-                                "Sesli bağlı: ${voiceState.connectedPeerCount} arkadaş"
-                            } else {
-                                "Otomatik açılır — istediğin an kapatabilirsin"
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                            color = CloudCream.copy(alpha = 0.9f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = {
-                                if (!voiceState.hasMicPermission) {
-                                    onRequestMicPermission()
-                                } else {
-                                    onToggleMic()
-                                }
-                            },
-                            modifier = Modifier
-                                .background(Color(0x55000000), CircleShape)
-                                .testTag("lobby_mic_button")
-                        ) {
-                            Icon(
-                                imageVector = if (voiceState.isMicMuted || !voiceState.hasMicPermission) {
-                                    Icons.Rounded.MicOff
-                                } else {
-                                    Icons.Rounded.Mic
-                                },
-                                contentDescription = "Mikrofonu aç veya kapat",
-                                tint = CloudCream
-                            )
-                        }
-                        IconButton(
-                            onClick = onToggleVoice,
-                            modifier = Modifier
-                                .background(
-                                    if (voiceState.isVoiceEnabled) CoralBerry else LagoonBlue,
-                                    CircleShape
-                                )
-                                .testTag("lobby_voice_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (voiceState.isVoiceEnabled) Icons.Rounded.CallEnd else Icons.Rounded.Mic,
-                                contentDescription = "Sesli sohbeti kapat veya aç",
-                                tint = CloudCream
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4 Co-op Player Slots (shows shared roles cleanly when <4 players!)
+            // LEFT PANE: Header, 3-digit room code + countdown, voice chat card & actions
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp),
+                    .weight(0.95f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                for (index in 0 until 4) {
-                    val player = players.getOrNull(index)
-                    if (player != null) {
-                        val mask = roleMasks[player.uid] ?: player.roleMask
-                        val assignedRoles = Role.rolesFromMask(mask)
-                        LobbyPlayerCard(
-                            player = player,
-                            assignedRoles = assignedRoles,
-                            isHost = player.uid == snapshot?.meta?.hostUid,
-                            isSelf = player.uid == state.selfUid
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Bekleme Odası",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                        color = CloudCream
+                    )
+                    IconButton(
+                        onClick = onLeave,
+                        modifier = Modifier
+                            .background(CoralBerry, CircleShape)
+                            .testTag("lobby_leave_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                            contentDescription = stringResource(id = R.string.btn_leave),
+                            tint = CloudCream
                         )
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = Color(0x44FFFFFF),
-                            border = BorderStroke(2.dp, Color(0x66FFFFFF)),
-                            modifier = Modifier.fillMaxWidth()
+                    }
+                }
+
+                // 3-digit Room Code Badge + 3-minute Countdown
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = SunAmber),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp, horizontal = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.label_room_code).uppercase(),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = DeepLagoonInk
+                        )
+                        Text(
+                            text = state.roomCode,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 38.sp,
+                                letterSpacing = 10.sp
+                            ),
+                            color = DeepLagoonInk
+                        )
+                        val sec = state.remainingCodeSeconds.coerceAtLeast(0)
+                        val timerText = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (sec <= 30) CoralBerry else DeepLagoonInk.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "⏳ $timerText",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    color = if (sec <= 30) CloudCream else DeepLagoonInk,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                             Text(
-                                text = "⏳ Boş koltuk — Oyuncu bekleniyor...",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = CloudCream,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)
+                                text = "${players.size}/4 oyuncu",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = DeepLagoonInk
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onShareInvite,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DeepLagoonInk,
+                                contentColor = CloudCream
+                            ),
+                            modifier = Modifier.testTag("lobby_invite_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Arkadaşını davet et",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Davet Gönder",
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
                 }
-            }
 
-            // Helpful role sharing note
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xAA12344D),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-            ) {
-                Text(
-                    text = "💡 Oyuncu sayısı 4'ten azsa roller otomatik paylaşılır — her oyuncu birden fazla güç kullanabilir!",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CloudCream,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-
-            if (state.errorMessage != null) {
-                Text(
-                    text = state.errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFFFD166)
-                )
-            }
-
-            // Bottom buttons: Hazırım & Host Start
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val ready = selfPlayer?.ready == true
-                Button(
-                    onClick = onToggleReady,
-                    shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (ready) Color(0xFF0E6C8C) else LagoonBlue,
-                        contentColor = CloudCream
+                // Voice Chat Card
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (voiceState.isVoiceEnabled && !voiceState.isMicMuted && voiceState.hasMicPermission) {
+                            MeadowGreen
+                        } else {
+                            Color(0xCC12344D)
+                        }
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(58.dp)
-                        .testTag("lobby_ready_button")
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = if (ready) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (ready) stringResource(id = R.string.btn_ready) else stringResource(id = R.string.btn_not_ready),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🎙️ ${voiceState.statusTextTr}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                                color = CloudCream
+                            )
+                            Text(
+                                text = if (voiceState.isCloudActive) {
+                                    "Bağlı: ${voiceState.connectedPeerCount} arkadaş"
+                                } else {
+                                    "Otomatik açılır"
+                                },
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                color = CloudCream.copy(alpha = 0.9f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(
+                                onClick = {
+                                    if (!voiceState.hasMicPermission) {
+                                        onRequestMicPermission()
+                                    } else {
+                                        onToggleMic()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .background(Color(0x55000000), CircleShape)
+                                    .testTag("lobby_mic_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (voiceState.isMicMuted || !voiceState.hasMicPermission) {
+                                        Icons.Rounded.MicOff
+                                    } else {
+                                        Icons.Rounded.Mic
+                                    },
+                                    contentDescription = "Mikrofonu aç veya kapat",
+                                    tint = CloudCream
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleVoice,
+                                modifier = Modifier
+                                    .background(
+                                        if (voiceState.isVoiceEnabled) CoralBerry else LagoonBlue,
+                                        CircleShape
+                                    )
+                                    .testTag("lobby_voice_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (voiceState.isVoiceEnabled) Icons.Rounded.CallEnd else Icons.Rounded.Mic,
+                                    contentDescription = "Sesli sohbeti kapat veya aç",
+                                    tint = CloudCream
+                                )
+                            }
+                        }
+                    }
                 }
 
-                if (isHost) {
+                // Bottom buttons: Hazırım & Host Start
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val ready = selfPlayer?.ready == true
                     Button(
-                        onClick = onStartGame,
-                        enabled = canStart && !state.isBusy,
-                        shape = RoundedCornerShape(22.dp),
+                        onClick = onToggleReady,
+                        shape = RoundedCornerShape(18.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MeadowGreen,
+                            containerColor = if (ready) Color(0xFF0E6C8C) else LagoonBlue,
                             contentColor = CloudCream
                         ),
                         modifier = Modifier
-                            .weight(1.2f)
-                            .height(58.dp)
-                            .testTag("lobby_start_button")
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("lobby_ready_button")
                     ) {
-                        Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
+                        Icon(
+                            imageVector = if (ready) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(id = R.string.btn_start_game),
-                            style = MaterialTheme.typography.titleMedium
+                            text = if (ready) stringResource(id = R.string.btn_ready) else stringResource(id = R.string.btn_not_ready),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp)
                         )
+                    }
+
+                    if (isHost) {
+                        Button(
+                            onClick = onStartGame,
+                            enabled = canStart && !state.isBusy,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MeadowGreen,
+                                contentColor = CloudCream
+                            ),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(52.dp)
+                                .testTag("lobby_start_button")
+                        ) {
+                            Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(id = R.string.btn_start_game),
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp)
+                            )
+                        }
                     }
                 }
             }
 
-            if (isHost && players.size < 2) {
-                Text(
-                    text = "Başlamak için en az 2 oyuncu gerekli (2, 3 veya 4 kişiyle oynanır).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SunAmber,
-                    textAlign = TextAlign.Center
-                )
+            // RIGHT PANE: 2×2 Grid of Co-op Player Slots + Helper Tip
+            Column(
+                modifier = Modifier
+                    .weight(1.15f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                for (row in 0 until 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        for (col in 0 until 2) {
+                            val index = row * 2 + col
+                            val player = players.getOrNull(index)
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (player != null) {
+                                    val mask = roleMasks[player.uid] ?: player.roleMask
+                                    val assignedRoles = Role.rolesFromMask(mask)
+                                    LobbyPlayerCard(
+                                        player = player,
+                                        assignedRoles = assignedRoles,
+                                        isHost = player.uid == snapshot?.meta?.hostUid,
+                                        isSelf = player.uid == state.selfUid
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = Color(0x44FFFFFF),
+                                        border = BorderStroke(2.dp, Color(0x66FFFFFF)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(112.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(12.dp)
+                                        ) {
+                                            Text(
+                                                text = "⏳ Boş koltuk\nOyuncu bekleniyor...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = CloudCream,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xB812344D),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isHost && players.size < 2) {
+                            "Başlamak için en az 2 oyuncu gerekli. Kodu 3 dakika içinde arkadaşınla paylaş!"
+                        } else {
+                            "💡 4'ten az oyuncu varsa roller otomatik paylaşılır — her oyuncu birden fazla güç kullanabilir!"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = if (isHost && players.size < 2) SunAmber else CloudCream,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                if (state.errorMessage != null) {
+                    Text(
+                        text = state.errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFFD166)
+                    )
+                }
             }
         }
     }
@@ -411,85 +429,78 @@ private fun LobbyPlayerCard(
 ) {
     val avatar = AvatarStyle.byId(player.avatar)
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = GlassLight),
         border = if (isSelf) BorderStroke(3.dp, SunAmber) else null,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(112.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(avatar.bodyColor)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(text = avatar.emoji, fontSize = 26.sp)
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(avatar.bodyColor)
                 ) {
+                    Text(text = avatar.emoji, fontSize = 20.sp)
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = player.name + if (isSelf) " (Sen)" else "",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DeepLagoonInk
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                        color = DeepLagoonInk,
+                        maxLines = 1
                     )
                     if (isHost) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = SunAmber
-                        ) {
-                            Text(
-                                text = "👑 Oda Sahibi",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                color = DeepLagoonInk,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = "👑 Oda Sahibi",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp),
+                            color = DeepLagoonInk
+                        )
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = if (player.ready) MeadowGreen else Color(0xFFE0ECF2)
                 ) {
-                    assignedRoles.forEach { role ->
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = role.composeColor.copy(alpha = 0.2f)
-                        ) {
-                            Text(
-                                text = "${role.emoji} ${role.titleTr}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = DeepLagoonInk,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = if (player.ready) "✓" else "…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (player.ready) CloudCream else MutedSlate,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = if (player.ready) MeadowGreen else Color(0xFFE0ECF2)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text(
-                    text = if (player.ready) "✓" else "…",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (player.ready) CloudCream else MutedSlate,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                assignedRoles.forEach { role ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = role.composeColor.copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = "${role.emoji} ${role.titleTr}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp),
+                            color = DeepLagoonInk,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ import com.example.world.IslandWorldData
 import com.example.world.KenneyAssetLoader
 import com.example.world.LowPolyModelFactory
 import com.example.world.OceanWaterShader
+import com.example.world.ProceduralTextures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -103,6 +104,7 @@ class KesifAdasiGame(
     private lateinit var oceanShader: OceanWaterShader
     private lateinit var effects3D: Effects3D
 
+    private lateinit var textures: ProceduralTextures
     private lateinit var factory: LowPolyModelFactory
     private lateinit var assetLoader: KenneyAssetLoader
 
@@ -158,9 +160,9 @@ class KesifAdasiGame(
     private val shadowCenter = Vector3()
 
     override fun create() {
-        camera = PerspectiveCamera(54f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
-        camera.near = 0.5f
-        camera.far = 260f
+        camera = PerspectiveCamera(50f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
+        camera.near = 1.0f
+        camera.far = 220f
 
         modelBatch = ModelBatch()
         shadowBatch = ModelBatch(DepthShaderProvider())
@@ -169,34 +171,45 @@ class KesifAdasiGame(
         effects3D = Effects3D()
 
         environment = Environment().apply {
-            set(ColorAttribute(ColorAttribute.AmbientLight, 0.42f, 0.48f, 0.58f, 1f))
+            set(ColorAttribute(ColorAttribute.AmbientLight, 0.44f, 0.50f, 0.60f, 1f))
             // Atmospheric horizon fog matching SkyDome
-            set(ColorAttribute(ColorAttribute.Fog, 0.58f, 0.80f, 0.92f, 1f))
+            set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
             // Cool sky bounce rim light
-            add(DirectionalLight().set(0.32f, 0.52f, 0.76f, 0.65f, -0.35f, 0.68f))
+            add(DirectionalLight().set(0.34f, 0.54f, 0.78f, 0.65f, -0.35f, 0.68f))
             // Warm golden lantern point light in the central plaza
-            add(PointLight().set(1.0f, 0.84f, 0.52f, 0f, 3.8f, 0f, 45f))
+            add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 3.8f, 0f, 48f))
         }
 
-        // Real-time directional shadow light (1024x1024 sharp shadow map)
+        // Ultra-sharp 2048x2048 real-time shadow map with safe fallback to 1024 / directional light
         try {
             @Suppress("DEPRECATION")
-            val sl = DirectionalShadowLight(1024, 1024, 48f, 48f, 1f, 95f).apply {
-                set(1.0f, 0.92f, 0.76f, -0.52f, -0.78f, -0.45f)
+            val sl = DirectionalShadowLight(2048, 2048, 58f, 58f, 2f, 110f).apply {
+                set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
             }
             shadowLight = sl
             environment.add(sl)
             environment.shadowMap = sl
         } catch (t: Throwable) {
-            Gdx.app.log("KesifAdasi", "Shadow map fallback to directional light: ${t.message}")
-            environment.add(DirectionalLight().set(1.0f, 0.92f, 0.76f, -0.52f, -0.78f, -0.45f))
+            try {
+                @Suppress("DEPRECATION")
+                val sl = DirectionalShadowLight(1024, 1024, 52f, 52f, 2f, 100f).apply {
+                    set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
+                }
+                shadowLight = sl
+                environment.add(sl)
+                environment.shadowMap = sl
+            } catch (t2: Throwable) {
+                Gdx.app.log("KesifAdasi", "Shadow map fallback to directional light: ${t2.message}")
+                environment.add(DirectionalLight().set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f))
+            }
         }
 
-        factory = LowPolyModelFactory()
+        textures = ProceduralTextures()
+        factory = LowPolyModelFactory(textures)
         assetLoader = KenneyAssetLoader(factory)
 
         buildWorldModels()
-        Gdx.app.log("KesifAdasi", "3D world + shaders + shadows + particles initialized")
+        Gdx.app.log("KesifAdasi", "3D world + procedural textures + 2K shadows + ocean shader initialized")
     }
 
     private fun track(model: Model): Model {
@@ -257,7 +270,7 @@ class KesifAdasiGame(
         plateBOff = ModelInstance(pOffModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
         plateBOn = ModelInstance(pOnModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
 
-        // Layered pine trees & mossy boulders
+        // Layered pine trees, mossy boulders, ancient ruin pillars & flower bushes
         val treeModel = track(assetLoader.loadTreeOrFallback())
         val rockModel = track(factory.createRock())
         IslandWorldData.props.forEach { prop ->
@@ -265,6 +278,35 @@ class KesifAdasiGame(
             inst.transform.setToTranslation(prop.x, 0f, prop.z)
             inst.transform.rotate(Vector3.Y, prop.yaw)
             inst.transform.scale(prop.scale, prop.scale, prop.scale)
+            staticInstances.add(inst)
+        }
+
+        val pillarModel = track(factory.createRuinPillar())
+        IslandWorldData.ruinPillars.forEach { p ->
+            val inst = ModelInstance(pillarModel)
+            inst.transform.setToTranslation(p.x, 0f, p.z)
+            inst.transform.rotate(Vector3.Y, p.yaw)
+            inst.transform.scale(p.scale, p.scale, p.scale)
+            staticInstances.add(inst)
+        }
+
+        val bushModel = track(factory.createFlowerBush())
+        IslandWorldData.flowerBushes.forEach { b ->
+            val inst = ModelInstance(bushModel)
+            inst.transform.setToTranslation(b.x, 0f, b.z)
+            inst.transform.rotate(Vector3.Y, b.yaw)
+            inst.transform.scale(b.scale, b.scale, b.scale)
+            staticInstances.add(inst)
+        }
+
+        // Distant scenic sea-stacks framing the lagoon horizon
+        val stackTreeModel = track(factory.createSeaStack(true))
+        val stackBareModel = track(factory.createSeaStack(false))
+        IslandWorldData.seaStacks.forEach { s ->
+            val inst = ModelInstance(if (s.isTree) stackTreeModel else stackBareModel)
+            inst.transform.setToTranslation(s.x, 0f, s.z)
+            inst.transform.rotate(Vector3.Y, s.yaw)
+            inst.transform.scale(s.scale, s.scale, s.scale)
             staticInstances.add(inst)
         }
 
@@ -355,9 +397,9 @@ class KesifAdasiGame(
             effects3D.update(dt, elapsed, crystalMask = 0b1111, calmMask = 0)
             updateCrystalLights(0b1111, elapsed)
 
-            val orbitAngle = elapsed * 0.14f
-            camera.position.set(sin(orbitAngle) * 32f, 17f, cos(orbitAngle) * 32f)
-            camera.lookAt(0f, 1.2f, 0f)
+            val orbitAngle = elapsed * 0.13f
+            camera.position.set(sin(orbitAngle) * 34f, 17.5f, cos(orbitAngle) * 34f)
+            camera.lookAt(0f, 1.0f, 0f)
             camera.up.set(Vector3.Y)
             camera.update()
 
@@ -501,23 +543,28 @@ class KesifAdasiGame(
 
         // Pass 2: Main viewport clear + atmospheric sky dome
         Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
-        Gdx.gl.glClearColor(0.58f, 0.80f, 0.92f, 1f)
+        Gdx.gl.glClearColor(0.56f, 0.82f, 0.94f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
-        skyDome.render(camera)
+        skyDome.render(camera, elapsed)
 
-        // Pass 3: Lit, shadowed, fogged 3D world geometry
+        // Pass 3: Lit, shadowed, fogged solid 3D world geometry
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
+        Gdx.gl.glDepthMask(true)
         modelBatch.begin(camera)
         renderGeometry(modelBatch, meta, includePlayers, withEnvironment = true)
         cloudInstances.forEach { (inst, _) -> modelBatch.render(inst, environment) }
         modelBatch.end()
 
-        // Pass 4: Custom GLSL animated ocean waves with Fresnel reflection & sun sparkle
+        // Pass 4: Custom GLSL animated ocean waves (depth-read only so water never floods terrain)
         oceanShader.render(camera, elapsed)
 
         // Pass 5: Additive 3D particles, shockwaves, sky light beams & conduits
+        Gdx.gl.glDepthMask(false)
         modelBatch.begin(camera)
         effects3D.render(modelBatch, meta.crystalMask, elapsed)
         modelBatch.end()
+        Gdx.gl.glDepthMask(true)
     }
 
     private fun renderGeometry(
@@ -837,8 +884,8 @@ class KesifAdasiGame(
 
     private fun updateCamera(dt: Float, meta: RoomMeta) {
         val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
-        val dist = if (meta.isAllCrystalsLit) 18.5f else 11.8f
-        val height = if (meta.isAllCrystalsLit) 11.5f else 7.6f
+        val dist = if (meta.isAllCrystalsLit) 20.5f else 13.5f
+        val height = if (meta.isAllCrystalsLit) 12.8f else 8.6f
         val targetX = localPos.x - sin(camYawRad).toFloat() * dist
         val targetZ = localPos.z + cos(camYawRad).toFloat() * dist
         val smooth = (dt * 7.2f).coerceIn(0f, 1f)
@@ -897,6 +944,7 @@ class KesifAdasiGame(
         shadowLight?.dispose()
         disposableModels.forEach { runCatching { it.dispose() } }
         disposableModels.clear()
+        if (::textures.isInitialized) textures.dispose()
         if (::modelBatch.isInitialized) modelBatch.dispose()
         if (::shadowBatch.isInitialized) shadowBatch.dispose()
     }

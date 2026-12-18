@@ -10,7 +10,7 @@
     <string name="label_nickname">Takma Adın</string>
     <string name="label_avatar">Avatarını Seç</string>
     <string name="label_room_code">Oda Kodu</string>
-    <string name="label_join_hint">4 haneli kodu gir</string>
+    <string name="label_join_hint">3 haneli kodu gir</string>
     <string name="btn_quick_chat">Mesajlar</string>
     <string name="btn_guide">Roller</string>
     <string name="btn_action">Etkileşim</string>

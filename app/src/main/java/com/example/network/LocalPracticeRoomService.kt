@@ -68,7 +68,8 @@ class LocalPracticeRoomService : RoomRepository {
             status = RoomStatus.LOBBY,
             playerCount = 2,
             activeHintId = 1,
-            updatedAt = now
+            updatedAt = now,
+            expiresAt = now + RoleDistributor.CODE_TTL_MS
         )
         rooms.value = mapOf(
             code to RoomSnapshot(
@@ -86,8 +87,8 @@ class LocalPracticeRoomService : RoomRepository {
         avatarId: Int
     ): Result<String> {
         val code = roomCode.trim()
-        if (!code.matches(Regex("^[0-9]{4}$"))) {
-            return Result.failure(IllegalArgumentException("Lütfen 4 haneli sayısal oda kodu gir."))
+        if (!code.matches(Regex("^[0-9]{3}$"))) {
+            return Result.failure(IllegalArgumentException("Lütfen 3 haneli sayısal oda kodu gir."))
         }
         return Result.failure(
             IllegalStateException(
