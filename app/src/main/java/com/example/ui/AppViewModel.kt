@@ -38,6 +38,7 @@ data class AppUiState(
     val roomCode: String = "",
     val selfUid: String = "",
     val isCloudBackend: Boolean = false,
+    val backendNotice: String? = null,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
     val roomSnapshot: RoomSnapshot? = null,
@@ -62,7 +63,8 @@ class AppViewModel @JvmOverloads constructor(
         AppUiState(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
             avatarId = prefs.getInt("avatarId", 0).coerceIn(0, 7),
-            isCloudBackend = repository.isCloudBackend
+            isCloudBackend = repository.isCloudBackend,
+            backendNotice = repository.backendNotice
         )
     )
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()

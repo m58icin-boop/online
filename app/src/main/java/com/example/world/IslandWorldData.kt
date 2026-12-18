@@ -76,6 +76,13 @@ data class InteractPrompt(
     val helperHintTr: String? = null
 )
 
+data class GuideTarget(
+    val x: Float,
+    val z: Float,
+    val emoji: String,
+    val colorHex: Long
+)
+
 object IslandWorldData {
 
     // Main sunlit meadow + 4 distinct crystal islands
@@ -393,6 +400,27 @@ object IslandWorldData {
         }
 
         return null
+    }
+
+    fun findNextGuideTarget(meta: RoomMeta): GuideTarget? {
+        return when {
+            meta.isAllCrystalsLit -> null
+            (meta.bridgeMask and 0b001) == 0 -> GuideTarget(-13.7f, 0f, "🔨", 0xFFFFB703)
+            (meta.crystalMask and 0b0001) == 0 -> GuideTarget(-23.0f, 0f, "💚", 0xFF2ECC71)
+            (meta.bridgeMask and 0b010) == 0 -> GuideTarget(0f, -13.7f, "🔨", 0xFFFFB703)
+            (meta.calmMask and 0b001) == 0 -> GuideTarget(0f, -19.2f, "💚", 0xFF2ECC71)
+            (meta.crystalMask and 0b0010) == 0 -> GuideTarget(0f, -23.5f, "💙", 0xFF2EC4F1)
+            (meta.bridgeMask and 0b100) == 0 -> GuideTarget(13.7f, 0f, "🔨", 0xFFFFB703)
+            (meta.calmMask and 0b010) == 0 -> GuideTarget(19.3f, 0f, "🔮", 0xFFA855F7)
+            (meta.crystalMask and 0b0100) == 0 -> GuideTarget(23.5f, 0f, "❤️", 0xFFFF595E)
+            !meta.gateOpen -> if (!meta.plateA) {
+                GuideTarget(plateA.x, plateA.z, "🟡", 0xFFFFD166)
+            } else {
+                GuideTarget(plateB.x, plateB.z, "🟡", 0xFFFFD166)
+            }
+            (meta.crystalMask and 0b1000) == 0 -> GuideTarget(0f, 22.8f, "💛", 0xFFFFCA3A)
+            else -> null
+        }
     }
 
     fun hintTextById(hintId: Int, meta: RoomMeta): String {

@@ -73,5 +73,9 @@ data class GameHudSnapshot(
     val isCompleted: Boolean = false,
     val floatingBubbles: List<FloatingBubble> = emptyList(),
     val dashActive: Boolean = false,
-    val metaSnapshot: RoomMeta = RoomMeta()
+    val metaSnapshot: RoomMeta = RoomMeta(),
+    val guideAngleDeg: Float? = null,
+    val guideTargetEmoji: String = "✨",
+    val guideColorHex: Long = 0xFFFFCA3A,
+    val guideDistance: Float = 0f
 )

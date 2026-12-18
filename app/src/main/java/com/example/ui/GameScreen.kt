@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -229,33 +231,51 @@ fun GameHudOverlay(
                     }
                 }
 
-                // Helpful Turkish hint card (no game over screen!)
+                // Visual-only directional compass arrow pointing toward the active objective
+                val guideAngle = hud.guideAngleDeg
                 AnimatedVisibility(
-                    visible = hud.showHintCard && !hud.isCompleted,
+                    visible = guideAngle != null && !hud.isCompleted,
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
+                    val accent = Color(hud.guideColorHex.toInt())
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xD9FFFDF6),
-                        border = BorderStroke(2.dp, SunAmber),
-                        shadowElevation = 4.dp
+                        shape = CircleShape,
+                        color = GlassDark,
+                        border = BorderStroke(2.5.dp, accent),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.testTag("guide_arrow_badge")
                     ) {
-                        Text(
-                            text = hud.hintMessageTr,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                            color = DeepLagoonInk,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Navigation,
+                                contentDescription = "Hedef yönü",
+                                tint = accent,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .graphicsLayer {
+                                        rotationZ = guideAngle ?: 0f
+                                    }
+                            )
+                            Text(
+                                text = hud.guideTargetEmoji,
+                                fontSize = 18.sp
+                            )
+                        }
                     }
                 }
             }
 
-            // BOTTOM LEFT: Virtual Joystick
+            // BOTTOM LEFT: Virtual Joystick lifted cleanly into ergonomic landscape thumb zone
             VirtualJoystick(
                 onMove = onJoystickMove,
-                modifier = Modifier.align(Alignment.BottomStart)
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 24.dp, bottom = 36.dp)
             )
 
             // BOTTOM CENTER: Preset phrase & emoji button + shared role switcher
@@ -388,7 +408,9 @@ fun GameHudOverlay(
                 accentColor = buttonColor,
                 enabled = canAct,
                 onClick = onActionPressed,
-                modifier = Modifier.align(Alignment.BottomEnd)
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 24.dp, bottom = 36.dp)
             )
         }
 

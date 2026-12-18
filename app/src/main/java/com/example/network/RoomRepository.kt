@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface RoomRepository {
     val isCloudBackend: Boolean
+    val backendNotice: String? get() = null
     val currentUid: String?
 
     suspend fun ensureSignedIn(): Result<String>

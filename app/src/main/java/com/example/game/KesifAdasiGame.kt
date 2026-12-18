@@ -117,6 +117,8 @@ class KesifAdasiGame(
     private val crystalPointLights = mutableMapOf<Int, PointLight>()
 
     private lateinit var sunGateDoorInstance: ModelInstance
+    private lateinit var guideArrowInstance: ModelInstance
+    private var guideArrowVisible: Boolean = false
     private val builtBridgeInstances = mutableMapOf<Int, ModelInstance>()
     private val ghostBridgeInstances = mutableMapOf<Int, ModelInstance>()
     private val unlitCrystalInstances = mutableMapOf<Int, ModelInstance>()
@@ -241,6 +243,9 @@ class KesifAdasiGame(
 
         // Central carved stone beacon altar
         staticInstances.add(ModelInstance(track(factory.createCentralBeacon()), 0f, 0f, 0f))
+
+        // Glowing 3D directional guide arrow floating near the player
+        guideArrowInstance = ModelInstance(track(factory.createGuideArrow()))
 
         // Glowing warm lantern posts framing every bridge entrance & Sun Gate plaza
         val lanternModel = track(factory.createLanternPost())
@@ -498,6 +503,51 @@ class KesifAdasiGame(
         effects3D.update(dt, elapsed, meta.crystalMask, meta.calmMask)
         updateCamera(dt, meta)
 
+        // Update 3D floating directional guide arrow pointing toward next objective
+        val guideTarget = IslandWorldData.findNextGuideTarget(meta)
+        var guideAngleDeg: Float? = null
+        var guideDist = 0f
+        if (guideTarget != null) {
+            val dx = guideTarget.x - localPos.x
+            val dz = guideTarget.z - localPos.z
+            guideDist = hypot(dx, dz)
+            if (guideDist > 2.4f) {
+                val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
+                val sinY = sin(camYawRad).toFloat()
+                val cosY = cos(camYawRad).toFloat()
+                val screenRight = dx * cosY - dz * sinY
+                val screenUp = -dx * sinY - dz * cosY
+                guideAngleDeg = Math.toDegrees(atan2(screenRight.toDouble(), screenUp.toDouble())).toFloat()
+
+                val nx = dx / guideDist
+                val nz = dz / guideDist
+                val worldYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                val bob = sin(elapsed * 4.5f) * 0.14f
+                val pulse = 0.95f + sin(elapsed * 5.0f) * 0.1f
+                guideArrowInstance.transform.idt()
+                guideArrowInstance.transform.setToTranslation(
+                    localPos.x + nx * 2.15f,
+                    0.78f + bob,
+                    localPos.z + nz * 2.15f
+                )
+                guideArrowInstance.transform.rotate(Vector3.Y, worldYaw)
+                guideArrowInstance.transform.scale(pulse, pulse, pulse)
+
+                val r = ((guideTarget.colorHex shr 16) and 0xFF) / 255f
+                val g = ((guideTarget.colorHex shr 8) and 0xFF) / 255f
+                val b = (guideTarget.colorHex and 0xFF) / 255f
+                guideArrowInstance.materials.forEach { mat ->
+                    mat.set(ColorAttribute.createDiffuse(r, g, b, 1f))
+                    mat.set(ColorAttribute.createEmissive(r * 0.9f, g * 0.9f, b * 0.9f, 1f))
+                }
+                guideArrowVisible = true
+            } else {
+                guideArrowVisible = false
+            }
+        } else {
+            guideArrowVisible = false
+        }
+
         // 6. Multi-pass 3D render (Shadows -> SkyDome -> Shaded World -> Ocean Shader -> Particle Beams)
         renderWorldPasses(meta = meta, shadowFocus = localPos, includePlayers = true)
 
@@ -524,7 +574,11 @@ class KesifAdasiGame(
                     isCompleted = meta.status == RoomStatus.COMPLETED || meta.isAllCrystalsLit,
                     floatingBubbles = bubbles,
                     dashActive = dashTimer > 0f,
-                    metaSnapshot = meta
+                    metaSnapshot = meta,
+                    guideAngleDeg = guideAngleDeg,
+                    guideTargetEmoji = guideTarget?.emoji ?: "✨",
+                    guideColorHex = guideTarget?.colorHex ?: 0xFFFFCA3A,
+                    guideDistance = guideDist
                 )
             )
         }
@@ -553,6 +607,9 @@ class KesifAdasiGame(
         Gdx.gl.glDepthMask(true)
         modelBatch.begin(camera)
         renderGeometry(modelBatch, meta, includePlayers, withEnvironment = true)
+        if (includePlayers && guideArrowVisible) {
+            modelBatch.render(guideArrowInstance, environment)
+        }
         cloudInstances.forEach { (inst, _) -> modelBatch.render(inst, environment) }
         modelBatch.end()
 

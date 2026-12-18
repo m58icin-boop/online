@@ -19,9 +19,12 @@ import kotlin.math.hypot
  * dual pressure plate gate, bridges, grumpy creature, puzzle stones, and preset emotes
  * with friendly companion bots.
  */
-class LocalPracticeRoomService : RoomRepository {
+class LocalPracticeRoomService(
+    private val initError: String? = null
+) : RoomRepository {
 
     override val isCloudBackend: Boolean = false
+    override val backendNotice: String? = initError
     override val currentUid: String = LOCAL_UID
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -92,7 +95,8 @@ class LocalPracticeRoomService : RoomRepository {
         }
         return Result.failure(
             IllegalStateException(
-                "Canlı odaya katılmak için app/google-services.json ekle. Şimdilik 'Oda Aç' ile 3B adayı arkadaş botla deneyebilirsin!"
+                initError
+                    ?: "Bu APK Firebase yapılandırması (google-services.json) olmadan derlenmiş. Şimdilik 'Oda Aç' ile adayı botla deneyebilirsin."
             )
         )
     }

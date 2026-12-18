@@ -679,4 +679,25 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
         ring.cylinder(2.7f, 0.38f, 2.7f, 12)
         return builder.end()
     }
+
+    /**
+     * Bright glowing 3D directional guide arrow pointing along +Z so players can follow
+     * objectives intuitively without reading hint text.
+     */
+    fun createGuideArrow(): Model {
+        builder.begin()
+        val arrowMat = mat(
+            0xFFFFCA3A,
+            emissiveHex = 0xFFFFB703,
+            specularStrength = 0.95f,
+            shininess = 64f
+        )
+        val shaft = builder.part("arrowShaft", GL20.GL_TRIANGLES, attrs, arrowMat)
+        shaft.setVertexTransform(Matrix4().setToTranslation(0f, 0f, -0.35f))
+        shaft.box(0.42f, 0.16f, 0.95f)
+        val head = builder.part("arrowHead", GL20.GL_TRIANGLES, attrs, arrowMat)
+        head.setVertexTransform(Matrix4().setToTranslation(0f, 0f, 0.45f).rotate(Vector3.X, 90f))
+        head.cone(1.05f, 0.95f, 0.28f, 4)
+        return builder.end()
+    }
 }

@@ -204,7 +204,8 @@ fun MenuScreen(
                         color = Color(0xB812344D)
                     ) {
                         Text(
-                            text = "Çevrimiçi oyun için Firebase ayarını ekle. Şimdilik 'Oda Aç' ile adayı dene!",
+                            text = state.backendNotice
+                                ?: "Bu APK Firebase olmadan derlenmiş. Şimdilik 'Oda Aç' ile adayı dene!",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                             color = CloudCream,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)

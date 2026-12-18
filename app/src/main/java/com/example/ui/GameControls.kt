@@ -73,58 +73,67 @@ fun VirtualJoystick(
 ) {
     val cdText = stringResource(id = R.string.cd_joystick)
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
-    val maxRadiusPx = 110f
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(136.dp)
+            .size(132.dp)
             .semantics { contentDescription = cdText }
             .testTag("virtual_joystick")
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { start ->
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: continue
+                        val pointerId = down.id
                         val center = Offset(size.width / 2f, size.height / 2f)
-                        val raw = start - center
-                        val dist = hypot(raw.x, raw.y)
-                        val clamped = if (dist > maxRadiusPx) raw * (maxRadiusPx / dist) else raw
-                        knobOffset = clamped
-                        onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
-                    },
-                    onDragEnd = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
-                    onDragCancel = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val raw = knobOffset + dragAmount
-                        val dist = hypot(raw.x, raw.y)
-                        val clamped = if (dist > maxRadiusPx) raw * (maxRadiusPx / dist) else raw
-                        knobOffset = clamped
-                        onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
+                        val maxRadiusPx = (minOf(size.width, size.height).toFloat() * 0.34f).coerceAtLeast(32f)
+
+                        fun updateFromPos(pos: Offset) {
+                            val raw = pos - center
+                            val dist = hypot(raw.x, raw.y)
+                            val clamped = if (dist > maxRadiusPx) raw * (maxRadiusPx / dist) else raw
+                            knobOffset = clamped
+                            onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
+                        }
+
+                        down.consume()
+                        updateFromPos(down.position)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val tracked = event.changes.firstOrNull { it.id == pointerId }
+                            if (tracked == null || !tracked.pressed) {
+                                knobOffset = Offset.Zero
+                                onMove(0f, 0f)
+                                break
+                            }
+                            tracked.consume()
+                            updateFromPos(tracked.position)
+                        }
                     }
-                )
+                }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension / 2f - 4f
             drawCircle(
-                color = Color(0x6612344D),
+                color = Color(0x7A12344D),
                 radius = baseRadius,
                 center = center
             )
             drawCircle(
-                color = Color(0xAAFFFDF6),
+                color = Color(0xCCFFFDF6),
                 radius = baseRadius,
                 center = center,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f)
             )
             val thumbCenter = center + knobOffset
+            drawCircle(
+                color = Color(0x55000000),
+                radius = baseRadius * 0.44f,
+                center = thumbCenter + Offset(0f, 4f)
+            )
             drawCircle(
                 color = SunAmber,
                 radius = baseRadius * 0.42f,
