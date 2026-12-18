@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Keşif Adası</string>
+    <string name="menu_subtitle">2–4 Kişilik 3B Co-op Macera • 18+</string>
+    <string name="btn_create_room">Oda Aç</string>
+    <string name="btn_join_room">Odaya Katıl</string>
+    <string name="btn_ready">Hazırım!</string>
+    <string name="btn_not_ready">Bekliyorum</string>
+    <string name="btn_start_game">Oyunu Başlat!</string>
+    <string name="btn_leave">Ayrıl</string>
+    <string name="label_nickname">Takma Adın</string>
+    <string name="label_avatar">Avatarını Seç</string>
+    <string name="label_room_code">Oda Kodu</string>
+    <string name="label_join_hint">4 haneli kodu gir</string>
+    <string name="btn_quick_chat">Mesajlar</string>
+    <string name="btn_guide">Roller</string>
+    <string name="btn_action">Etkileşim</string>
+    <string name="btn_play_again">Tekrar Oyna</string>
+    <string name="btn_back_menu">Ana Menüye Dön</string>
+    <string name="cd_joystick">Karakter hareket kolu</string>
+    <string name="cd_action_button">Rol eylem düğmesi</string>
+    <string name="cd_quick_chat">Hazır cümleler ve emojiler</string>
+    <string name="cd_guide_button">Rol rehberi</string>
+    <string name="cd_leave_game">Oyundan ayrıl</string>
+    <string name="cd_hero_background">Keşif Adası 3B illüstrasyonu</string>
+    <string name="cd_update_button">Güncellemeleri kontrol et</string>
+</resources>

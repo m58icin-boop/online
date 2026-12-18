@@ -1,0 +1,455 @@
+package com.example.world
+
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.VertexAttributes
+import com.badlogic.gdx.graphics.g3d.Material
+import com.badlogic.gdx.graphics.g3d.Model
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
+import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
+import com.badlogic.gdx.math.Matrix4
+import com.badlogic.gdx.math.Vector3
+
+/**
+ * Upgraded stylized-realistic 3D model factory with specular highlights, layered stone architecture,
+ * multi-shard crystal shrines, lantern posts, athletic cloaked characters, and detailed ancient ruins.
+ */
+class LowPolyModelFactory {
+
+    private val builder = ModelBuilder()
+    private val attrs = (VertexAttributes.Usage.Position or VertexAttributes.Usage.Normal).toLong()
+
+    private fun mat(
+        hex: Long,
+        emissiveHex: Long? = null,
+        alpha: Float = 1f,
+        specularStrength: Float = 0.22f,
+        shininess: Float = 16f
+    ): Material {
+        val m = Material(
+            ColorAttribute.createDiffuse(colorFromHex(hex)),
+            ColorAttribute.createSpecular(specularStrength, specularStrength, specularStrength, 1f),
+            FloatAttribute.createShininess(shininess)
+        )
+        if (emissiveHex != null) {
+            m.set(ColorAttribute.createEmissive(colorFromHex(emissiveHex)))
+        }
+        if (alpha < 0.99f) {
+            m.set(BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, alpha))
+        }
+        return m
+    }
+
+    private fun colorFromHex(hex: Long): Color {
+        val a = ((hex shr 24) and 0xFF) / 255f
+        val r = ((hex shr 16) and 0xFF) / 255f
+        val g = ((hex shr 8) and 0xFF) / 255f
+        val b = (hex and 0xFF) / 255f
+        return Color(r, g, b, if (a == 0f) 1f else a)
+    }
+
+    /**
+     * Athletic stylized 3D adventurer rig with cloak, leather harness, pauldrons, hood/helm, and glowing pack lantern.
+     */
+    fun createCharacter(bodyHex: Long, hatHex: Long): Model {
+        builder.begin()
+        val armorMat = mat(bodyHex, specularStrength = 0.45f, shininess = 28f)
+        val trimMat = mat(hatHex, specularStrength = 0.5f, shininess = 32f)
+        val darkMat = mat(0xFF1E293B, specularStrength = 0.3f, shininess = 18f)
+        val leatherMat = mat(0xFF5C3A21, specularStrength = 0.2f, shininess = 10f)
+
+        // Boots & athletic greaves
+        val legL = builder.part("legL", GL20.GL_TRIANGLES, attrs, darkMat)
+        legL.setVertexTransform(Matrix4().setToTranslation(-0.18f, 0.36f, 0f))
+        legL.box(0.24f, 0.72f, 0.28f)
+        val legR = builder.part("legR", GL20.GL_TRIANGLES, attrs, darkMat)
+        legR.setVertexTransform(Matrix4().setToTranslation(0.18f, 0.36f, 0f))
+        legR.box(0.24f, 0.72f, 0.28f)
+
+        // Tapered tunic / chest armor
+        val torso = builder.part("torso", GL20.GL_TRIANGLES, attrs, armorMat)
+        torso.setVertexTransform(Matrix4().setToTranslation(0f, 1.08f, 0f))
+        torso.box(0.66f, 0.78f, 0.42f)
+
+        // Leather belt & gold buckle
+        val belt = builder.part("belt", GL20.GL_TRIANGLES, attrs, leatherMat)
+        belt.setVertexTransform(Matrix4().setToTranslation(0f, 0.76f, 0f))
+        belt.box(0.72f, 0.14f, 0.46f)
+        val buckle = builder.part("buckle", GL20.GL_TRIANGLES, attrs, mat(0xFFF5B700, emissiveHex = 0xFF5E4200, specularStrength = 0.85f, shininess = 48f))
+        buckle.setVertexTransform(Matrix4().setToTranslation(0f, 0.76f, 0.24f))
+        buckle.box(0.18f, 0.15f, 0.06f)
+
+        // Flowing explorer cape angled backward
+        val cape = builder.part("cape", GL20.GL_TRIANGLES, attrs, trimMat)
+        cape.setVertexTransform(Matrix4().setToTranslation(0f, 1.02f, -0.32f).rotate(Vector3.X, -14f))
+        cape.box(0.62f, 0.92f, 0.08f)
+
+        // Glowing explorer pack crystal lantern
+        val pack = builder.part("pack", GL20.GL_TRIANGLES, attrs, leatherMat)
+        pack.setVertexTransform(Matrix4().setToTranslation(0f, 1.12f, -0.38f))
+        pack.box(0.42f, 0.48f, 0.22f)
+        val lamp = builder.part("lamp", GL20.GL_TRIANGLES, attrs, mat(0xFF7CE8FF, emissiveHex = 0xFF19A7CE, specularStrength = 0.9f, shininess = 60f))
+        lamp.setVertexTransform(Matrix4().setToTranslation(0f, 1.18f, -0.52f))
+        lamp.sphere(0.18f, 0.22f, 0.18f, 6, 4)
+
+        // Shoulder pauldrons
+        val shL = builder.part("shL", GL20.GL_TRIANGLES, attrs, trimMat)
+        shL.setVertexTransform(Matrix4().setToTranslation(-0.44f, 1.38f, 0f))
+        shL.sphere(0.32f, 0.26f, 0.34f, 7, 5)
+        val shR = builder.part("shR", GL20.GL_TRIANGLES, attrs, trimMat)
+        shR.setVertexTransform(Matrix4().setToTranslation(0.44f, 1.38f, 0f))
+        shR.sphere(0.32f, 0.26f, 0.34f, 7, 5)
+
+        // Arms & bracers
+        val armL = builder.part("armL", GL20.GL_TRIANGLES, attrs, armorMat)
+        armL.setVertexTransform(Matrix4().setToTranslation(-0.46f, 1.02f, 0f))
+        armL.box(0.2f, 0.62f, 0.22f)
+        val armR = builder.part("armR", GL20.GL_TRIANGLES, attrs, armorMat)
+        armR.setVertexTransform(Matrix4().setToTranslation(0.46f, 1.02f, 0f))
+        armR.box(0.2f, 0.62f, 0.22f)
+
+        // Head & adventurer hood/crest
+        val head = builder.part("head", GL20.GL_TRIANGLES, attrs, mat(0xFFE9C9A8, specularStrength = 0.15f))
+        head.setVertexTransform(Matrix4().setToTranslation(0f, 1.72f, 0f))
+        head.sphere(0.48f, 0.52f, 0.5f, 10, 8)
+
+        val visor = builder.part("visor", GL20.GL_TRIANGLES, attrs, mat(0xFF0F172A, emissiveHex = 0xFF0C4A6E, specularStrength = 0.9f, shininess = 64f))
+        visor.setVertexTransform(Matrix4().setToTranslation(0f, 1.75f, 0.2f))
+        visor.box(0.38f, 0.13f, 0.16f)
+
+        val hood = builder.part("hood", GL20.GL_TRIANGLES, attrs, trimMat)
+        hood.setVertexTransform(Matrix4().setToTranslation(0f, 1.94f, -0.04f))
+        hood.cone(0.68f, 0.38f, 0.68f, 8)
+
+        return builder.end()
+    }
+
+    /**
+     * Multi-layered island terrain with weathered sandstone cliff, moss apron, and rich shaded meadow cap.
+     */
+    fun createPlatform(halfW: Float, halfD: Float, grassHex: Long): Model {
+        builder.begin()
+        val w = halfW * 2f
+        val d = halfD * 2f
+        // Rich slightly glossy moss/grass top
+        val top = builder.part("grass", GL20.GL_TRIANGLES, attrs, mat(grassHex, specularStrength = 0.14f, shininess = 10f))
+        top.setVertexTransform(Matrix4().setToTranslation(0f, -0.22f, 0f))
+        top.box(w, 0.44f, d)
+
+        // Carved stone lip framing the island plateau
+        val stoneTrim = builder.part("trim", GL20.GL_TRIANGLES, attrs, mat(0xFF9E9A8E, specularStrength = 0.28f, shininess = 18f))
+        stoneTrim.setVertexTransform(Matrix4().setToTranslation(0f, -0.58f, 0f))
+        stoneTrim.box(w + 0.35f, 0.32f, d + 0.35f)
+
+        // Warm sandstone beach ledge
+        val sand = builder.part("sand", GL20.GL_TRIANGLES, attrs, mat(0xFFD9BE8A, specularStrength = 0.18f))
+        sand.setVertexTransform(Matrix4().setToTranslation(0f, -1.0f, 0f))
+        sand.box(w + 0.9f, 0.54f, d + 0.9f)
+
+        // Deep basalt/terracotta cliff base plunging into the ocean shader
+        val cliff = builder.part("cliff", GL20.GL_TRIANGLES, attrs, mat(0xFF6B5B53, specularStrength = 0.2f))
+        cliff.setVertexTransform(Matrix4().setToTranslation(0f, -2.5f, 0f))
+        cliff.box(w - 0.35f, 2.5f, d - 0.35f)
+
+        // Subtle stone footpath cross inside large central hub
+        if (halfW > 9f) {
+            val stonePath = mat(0xFFB5B2A8, specularStrength = 0.25f)
+            val pNS = builder.part("pNS", GL20.GL_TRIANGLES, attrs, stonePath)
+            pNS.setVertexTransform(Matrix4().setToTranslation(0f, 0.02f, 0f))
+            pNS.box(2.8f, 0.08f, d - 1.2f)
+            val pEW = builder.part("pEW", GL20.GL_TRIANGLES, attrs, stonePath)
+            pEW.setVertexTransform(Matrix4().setToTranslation(0f, 0.02f, 0f))
+            pEW.box(w - 1.2f, 0.08f, 2.8f)
+        }
+        return builder.end()
+    }
+
+    /**
+     * Layered stylized alpine pine with rich deep emerald shading and sturdy bark trunk.
+     */
+    fun createPineTree(): Model {
+        builder.begin()
+        val trunk = builder.part("trunk", GL20.GL_TRIANGLES, attrs, mat(0xFF5A3B28, specularStrength = 0.1f))
+        trunk.setVertexTransform(Matrix4().setToTranslation(0f, 1.0f, 0f))
+        trunk.cylinder(0.52f, 2.0f, 0.52f, 7)
+
+        val f1 = builder.part("f1", GL20.GL_TRIANGLES, attrs, mat(0xFF1B5E3C, specularStrength = 0.16f))
+        f1.setVertexTransform(Matrix4().setToTranslation(0f, 2.35f, 0f))
+        f1.cone(2.6f, 2.3f, 2.6f, 7)
+
+        val f2 = builder.part("f2", GL20.GL_TRIANGLES, attrs, mat(0xFF237A4B, specularStrength = 0.18f))
+        f2.setVertexTransform(Matrix4().setToTranslation(0f, 3.65f, 0f).rotate(Vector3.Y, 26f))
+        f2.cone(2.0f, 2.1f, 2.0f, 7)
+
+        val f3 = builder.part("f3", GL20.GL_TRIANGLES, attrs, mat(0xFF2E9A5E, specularStrength = 0.22f))
+        f3.setVertexTransform(Matrix4().setToTranslation(0f, 4.9f, 0f).rotate(Vector3.Y, 52f))
+        f3.cone(1.3f, 1.8f, 1.3f, 7)
+        return builder.end()
+    }
+
+    fun createRock(): Model {
+        builder.begin()
+        val mainMat = mat(0xFF6B7280, specularStrength = 0.35f, shininess = 22f)
+        val mossMat = mat(0xFF3E7A50, specularStrength = 0.12f)
+        val r1 = builder.part("r1", GL20.GL_TRIANGLES, attrs, mainMat)
+        r1.setVertexTransform(Matrix4().setToTranslation(0f, 0.45f, 0f))
+        r1.sphere(1.9f, 1.25f, 1.65f, 6, 4)
+        val r2 = builder.part("r2", GL20.GL_TRIANGLES, attrs, mossMat)
+        r2.setVertexTransform(Matrix4().setToTranslation(0.25f, 0.85f, 0.1f))
+        r2.sphere(1.1f, 0.55f, 1.0f, 6, 3)
+        return builder.end()
+    }
+
+    /**
+     * Multi-shard glowing crystal shrine standing on a carved octagonal ruin altar.
+     */
+    fun createCrystal(colorHex: Long, lit: Boolean): Model {
+        builder.begin()
+        val base = builder.part("pedestal", GL20.GL_TRIANGLES, attrs, mat(0xFF7D8590, specularStrength = 0.4f, shininess = 26f))
+        base.setVertexTransform(Matrix4().setToTranslation(0f, 0.28f, 0f))
+        base.cylinder(2.6f, 0.56f, 2.6f, 8)
+
+        val ring = builder.part("ring", GL20.GL_TRIANGLES, attrs, mat(if (lit) 0xFFFFD166 else 0xFF475569, emissiveHex = if (lit) 0xFF8A6500 else null, specularStrength = 0.8f, shininess = 48f))
+        ring.setVertexTransform(Matrix4().setToTranslation(0f, 0.58f, 0f))
+        ring.cylinder(2.0f, 0.16f, 2.0f, 8)
+
+        val cMat = if (lit) {
+            mat(colorHex, emissiveHex = colorHex, alpha = 0.94f, specularStrength = 0.95f, shininess = 72f)
+        } else {
+            mat(0xFF4B5563, specularStrength = 0.45f, shininess = 32f)
+        }
+
+        // Main center spire
+        val mainTop = builder.part("gemTop", GL20.GL_TRIANGLES, attrs, cMat)
+        mainTop.setVertexTransform(Matrix4().setToTranslation(0f, 2.85f, 0f))
+        mainTop.cone(1.15f, 2.6f, 1.15f, 6)
+        val mainBot = builder.part("gemBot", GL20.GL_TRIANGLES, attrs, cMat)
+        mainBot.setVertexTransform(Matrix4().setToTranslation(0f, 1.1f, 0f).rotate(Vector3.X, 180f))
+        mainBot.cone(1.15f, 1.1f, 1.15f, 6)
+
+        // 3 angled crystal side shards for cinematic silhouette
+        listOf(
+            Triple(0.68f, 0.15f, -24f),
+            Triple(-0.62f, 0.35f, 22f),
+            Triple(0.12f, -0.62f, 18f)
+        ).forEachIndexed { idx, (ox, oz, tilt) ->
+            val shard = builder.part("shard$idx", GL20.GL_TRIANGLES, attrs, cMat)
+            shard.setVertexTransform(
+                Matrix4().setToTranslation(ox, 1.45f, oz).rotate(Vector3.Z, tilt)
+            )
+            shard.cone(0.48f, 1.55f, 0.48f, 5)
+        }
+
+        return builder.end()
+    }
+
+    fun createLanternPost(): Model {
+        builder.begin()
+        val pole = builder.part("pole", GL20.GL_TRIANGLES, attrs, mat(0xFF3E2C23, specularStrength = 0.15f))
+        pole.setVertexTransform(Matrix4().setToTranslation(0f, 1.35f, 0f))
+        pole.cylinder(0.18f, 2.7f, 0.22f, 6)
+        val cap = builder.part("cap", GL20.GL_TRIANGLES, attrs, mat(0xFF27303F, specularStrength = 0.6f, shininess = 32f))
+        cap.setVertexTransform(Matrix4().setToTranslation(0f, 2.85f, 0f))
+        cap.cone(0.62f, 0.42f, 0.62f, 6)
+        val bulb = builder.part(
+            "bulb",
+            GL20.GL_TRIANGLES,
+            attrs,
+            mat(0xFFFFD86B, emissiveHex = 0xFFFF9F1C, specularStrength = 1f, shininess = 64f)
+        )
+        bulb.setVertexTransform(Matrix4().setToTranslation(0f, 2.48f, 0f))
+        bulb.sphere(0.36f, 0.42f, 0.36f, 6, 5)
+        return builder.end()
+    }
+
+    fun createBridge(halfW: Float, halfD: Float, built: Boolean): Model {
+        builder.begin()
+        val w = halfW * 2f
+        val d = halfD * 2f
+        if (built) {
+            val woodMat = mat(0xFF8B5E3C, specularStrength = 0.18f, shininess = 12f)
+            val railMat = mat(0xFF5A3921, specularStrength = 0.22f, shininess = 16f)
+            val goldTrim = mat(0xFFD9A441, specularStrength = 0.7f, shininess = 40f)
+            val plank = builder.part("planks", GL20.GL_TRIANGLES, attrs, woodMat)
+            plank.setVertexTransform(Matrix4().setToTranslation(0f, -0.15f, 0f))
+            plank.box(w, 0.34f, d)
+            if (halfW > halfD) {
+                val r1 = builder.part("r1", GL20.GL_TRIANGLES, attrs, railMat)
+                r1.setVertexTransform(Matrix4().setToTranslation(0f, 0.55f, -halfD + 0.18f))
+                r1.box(w, 0.24f, 0.24f)
+                val r2 = builder.part("r2", GL20.GL_TRIANGLES, attrs, railMat)
+                r2.setVertexTransform(Matrix4().setToTranslation(0f, 0.55f, halfD - 0.18f))
+                r2.box(w, 0.24f, 0.24f)
+                listOf(-halfW + 0.25f, halfW - 0.25f).forEachIndexed { idx, px ->
+                    val pA = builder.part("pa$idx", GL20.GL_TRIANGLES, attrs, goldTrim)
+                    pA.setVertexTransform(Matrix4().setToTranslation(px, 0.6f, -halfD + 0.18f))
+                    pA.box(0.32f, 1.1f, 0.32f)
+                    val pB = builder.part("pb$idx", GL20.GL_TRIANGLES, attrs, goldTrim)
+                    pB.setVertexTransform(Matrix4().setToTranslation(px, 0.6f, halfD - 0.18f))
+                    pB.box(0.32f, 1.1f, 0.32f)
+                }
+            } else {
+                val r1 = builder.part("r1", GL20.GL_TRIANGLES, attrs, railMat)
+                r1.setVertexTransform(Matrix4().setToTranslation(-halfW + 0.18f, 0.55f, 0f))
+                r1.box(0.24f, 0.24f, d)
+                val r2 = builder.part("r2", GL20.GL_TRIANGLES, attrs, railMat)
+                r2.setVertexTransform(Matrix4().setToTranslation(halfW - 0.18f, 0.55f, 0f))
+                r2.box(0.24f, 0.24f, d)
+                listOf(-halfD + 0.25f, halfD - 0.25f).forEachIndexed { idx, pz ->
+                    val pA = builder.part("pa$idx", GL20.GL_TRIANGLES, attrs, goldTrim)
+                    pA.setVertexTransform(Matrix4().setToTranslation(-halfW + 0.18f, 0.6f, pz))
+                    pA.box(0.32f, 1.1f, 0.32f)
+                    val pB = builder.part("pb$idx", GL20.GL_TRIANGLES, attrs, goldTrim)
+                    pB.setVertexTransform(Matrix4().setToTranslation(halfW - 0.18f, 0.6f, pz))
+                    pB.box(0.32f, 1.1f, 0.32f)
+                }
+            }
+        } else {
+            // Holographic amber blueprint projection showing where Builder restores the bridge
+            val ghost = builder.part(
+                "ghost",
+                GL20.GL_TRIANGLES,
+                attrs,
+                mat(0xFFFFB703, emissiveHex = 0xFFB36B00, alpha = 0.38f, specularStrength = 0.8f)
+            )
+            ghost.setVertexTransform(Matrix4().setToTranslation(0f, -0.1f, 0f))
+            ghost.box(w * 0.94f, 0.16f, d * 0.94f)
+        }
+        return builder.end()
+    }
+
+    /**
+     * Elemental stone-spirit guardian creature that shifts from fiery amber to calm glowing emerald.
+     */
+    fun createCreature(calmed: Boolean): Model {
+        builder.begin()
+        val bodyHex = if (calmed) 0xFF2EC4B6 else 0xFF475569
+        val coreHex = if (calmed) 0xFF52F7B0 else 0xFFFF595E
+        val body = builder.part("body", GL20.GL_TRIANGLES, attrs, mat(bodyHex, specularStrength = 0.55f, shininess = 32f))
+        body.setVertexTransform(Matrix4().setToTranslation(0f, 1.05f, 0f))
+        body.sphere(1.65f, 1.45f, 1.55f, 8, 6)
+
+        val core = builder.part("core", GL20.GL_TRIANGLES, attrs, mat(coreHex, emissiveHex = coreHex, specularStrength = 0.9f, shininess = 64f))
+        core.setVertexTransform(Matrix4().setToTranslation(0f, 1.02f, 0.72f))
+        core.sphere(0.46f, 0.46f, 0.25f, 6, 4)
+
+        val hornMat = mat(if (calmed) 0xFFE2E8F0 else 0xFFFFB703, specularStrength = 0.75f, shininess = 48f)
+        val hL = builder.part("hL", GL20.GL_TRIANGLES, attrs, hornMat)
+        hL.setVertexTransform(Matrix4().setToTranslation(-0.62f, 1.78f, 0f).rotate(Vector3.Z, 28f))
+        hL.cone(0.35f, 0.78f, 0.35f, 5)
+        val hR = builder.part("hR", GL20.GL_TRIANGLES, attrs, hornMat)
+        hR.setVertexTransform(Matrix4().setToTranslation(0.62f, 1.78f, 0f).rotate(Vector3.Z, -28f))
+        hR.cone(0.35f, 0.78f, 0.35f, 5)
+
+        val aura = builder.part(
+            "aura",
+            GL20.GL_TRIANGLES,
+            attrs,
+            mat(coreHex, emissiveHex = coreHex, alpha = 0.45f)
+        )
+        aura.setVertexTransform(Matrix4().setToTranslation(0f, 0.1f, 0f))
+        aura.cylinder(2.6f, 0.12f, 2.6f, 14)
+        return builder.end()
+    }
+
+    fun createPuzzleObelisk(solved: Boolean): Model {
+        builder.begin()
+        val base = builder.part("base", GL20.GL_TRIANGLES, attrs, mat(0xFF475569, specularStrength = 0.35f))
+        base.setVertexTransform(Matrix4().setToTranslation(0f, 0.26f, 0f))
+        base.cylinder(2.4f, 0.52f, 2.4f, 6)
+
+        val stone = builder.part(
+            "stone",
+            GL20.GL_TRIANGLES,
+            attrs,
+            mat(if (solved) 0xFF5B6B92 else 0xFF334155, specularStrength = 0.5f, shininess = 28f)
+        )
+        stone.setVertexTransform(Matrix4().setToTranslation(0f, 2.0f, 0f))
+        stone.box(1.35f, 3.3f, 1.35f)
+
+        val runeColor = if (solved) 0xFF2ECC71 else 0xFFA855F7
+        val rMat = mat(runeColor, emissiveHex = runeColor, specularStrength = 0.95f, shininess = 64f)
+        val runeF = builder.part("runeF", GL20.GL_TRIANGLES, attrs, rMat)
+        runeF.setVertexTransform(Matrix4().setToTranslation(0f, 2.05f, 0.72f))
+        runeF.box(0.45f, 1.65f, 0.12f)
+        val runeB = builder.part("runeB", GL20.GL_TRIANGLES, attrs, rMat)
+        runeB.setVertexTransform(Matrix4().setToTranslation(0f, 2.05f, -0.72f))
+        runeB.box(0.45f, 1.65f, 0.12f)
+
+        val cap = builder.part("cap", GL20.GL_TRIANGLES, attrs, rMat)
+        cap.setVertexTransform(Matrix4().setToTranslation(0f, 4.15f, 0f))
+        cap.sphere(0.65f, 0.9f, 0.65f, 4, 2)
+        return builder.end()
+    }
+
+    fun createPressurePlate(pressed: Boolean): Model {
+        builder.begin()
+        val hex = if (pressed) 0xFF2ECC71 else 0xFFFFB703
+        val rim = builder.part("rim", GL20.GL_TRIANGLES, attrs, mat(0xFF334155, specularStrength = 0.45f))
+        rim.setVertexTransform(Matrix4().setToTranslation(0f, 0.06f, 0f))
+        rim.cylinder(3.3f, 0.18f, 3.3f, 8)
+
+        val pad = builder.part("pad", GL20.GL_TRIANGLES, attrs, mat(hex, emissiveHex = hex, specularStrength = 0.85f, shininess = 48f))
+        pad.setVertexTransform(Matrix4().setToTranslation(0f, if (pressed) 0.1f else 0.18f, 0f))
+        pad.cylinder(2.5f, 0.24f, 2.5f, 8)
+        return builder.end()
+    }
+
+    fun createSunGate(): Model {
+        builder.begin()
+        val stoneMat = mat(0xFF64748B, specularStrength = 0.35f, shininess = 24f)
+        val goldMat = mat(0xFFF5B700, emissiveHex = 0xFF7A5200, specularStrength = 0.85f, shininess = 56f)
+
+        val pL = builder.part("pL", GL20.GL_TRIANGLES, attrs, stoneMat)
+        pL.setVertexTransform(Matrix4().setToTranslation(-3.0f, 2.6f, 0f))
+        pL.box(1.3f, 5.2f, 1.3f)
+        val pR = builder.part("pR", GL20.GL_TRIANGLES, attrs, stoneMat)
+        pR.setVertexTransform(Matrix4().setToTranslation(3.0f, 2.6f, 0f))
+        pR.box(1.3f, 5.2f, 1.3f)
+
+        val arch = builder.part("arch", GL20.GL_TRIANGLES, attrs, stoneMat)
+        arch.setVertexTransform(Matrix4().setToTranslation(0f, 5.3f, 0f))
+        arch.box(7.8f, 1.15f, 1.5f)
+
+        val crest = builder.part("crest", GL20.GL_TRIANGLES, attrs, goldMat)
+        crest.setVertexTransform(Matrix4().setToTranslation(0f, 5.95f, 0f))
+        crest.sphere(1.55f, 1.55f, 0.48f, 8, 6)
+        return builder.end()
+    }
+
+    fun createSunGateDoor(): Model =
+        builder.createBox(
+            4.8f,
+            4.4f,
+            0.5f,
+            mat(0xFFFF9F1C, emissiveHex = 0xFFBA5800, alpha = 0.62f, specularStrength = 0.9f, shininess = 60f),
+            attrs
+        )
+
+    fun createCloud(): Model {
+        builder.begin()
+        val m = mat(0xFFF8FAFC, emissiveHex = 0xFF283747, alpha = 0.88f, specularStrength = 0.05f)
+        val c1 = builder.part("c1", GL20.GL_TRIANGLES, attrs, m)
+        c1.sphere(4.6f, 2.0f, 3.0f, 7, 5)
+        val c2 = builder.part("c2", GL20.GL_TRIANGLES, attrs, m)
+        c2.setVertexTransform(Matrix4().setToTranslation(2.4f, -0.3f, 0.2f))
+        c2.sphere(3.2f, 1.5f, 2.4f, 7, 5)
+        val c3 = builder.part("c3", GL20.GL_TRIANGLES, attrs, m)
+        c3.setVertexTransform(Matrix4().setToTranslation(-2.3f, -0.35f, -0.2f))
+        c3.sphere(3.0f, 1.4f, 2.2f, 7, 5)
+        return builder.end()
+    }
+
+    fun createCentralBeacon(): Model {
+        builder.begin()
+        val stone = builder.part("ped", GL20.GL_TRIANGLES, attrs, mat(0xFF475569, specularStrength = 0.45f, shininess = 28f))
+        stone.setVertexTransform(Matrix4().setToTranslation(0f, 0.12f, 0f))
+        stone.cylinder(4.2f, 0.34f, 4.2f, 8)
+        val ring = builder.part("ring", GL20.GL_TRIANGLES, attrs, mat(0xFFFFB703, emissiveHex = 0xFF8C5B00, specularStrength = 0.9f, shininess = 60f))
+        ring.setVertexTransform(Matrix4().setToTranslation(0f, 0.26f, 0f))
+        ring.cylinder(2.6f, 0.38f, 2.6f, 8)
+        return builder.end()
+    }
+}

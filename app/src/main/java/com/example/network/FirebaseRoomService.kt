@@ -1,0 +1,446 @@
+package com.example.network
+
+import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import kotlin.math.abs
+
+/**
+ * Spark-plan-only Firebase backend:
+ * - Anonymous Authentication (no email, phone, or real name collected)
+ * - Realtime Database (no Cloud Functions, no Cloud Storage)
+ * - Max 10 Hz position/yaw/role sync with movement delta filtering
+ * - onDisconnect() automatic player cleanup + room deletion when empty or completed
+ */
+class FirebaseRoomService(
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val database: FirebaseDatabase = FirebaseDatabase.getInstance()
+) : RoomRepository {
+
+    override val isCloudBackend: Boolean = true
+
+    override val currentUid: String?
+        get() = auth.currentUser?.uid
+
+    private var lastSentTimeMs: Long = 0L
+    private var lastSentState: PlayerNetState? = null
+    private var cachedSelfState: PlayerNetState? = null
+
+    private fun roomRef(roomCode: String): DatabaseReference =
+        database.getReference("rooms").child(roomCode)
+
+    override suspend fun ensureSignedIn(): Result<String> = runCatching {
+        auth.currentUser?.uid?.let { return@runCatching it }
+        val authResult = auth.signInAnonymously().await()
+        authResult.user?.uid ?: error("Anonim giriş kimliği alınamadı.")
+    }
+
+    override suspend fun createRoom(nickname: String, avatarId: Int): Result<String> = runCatching {
+        val uid = ensureSignedIn().getOrThrow()
+        val safeName = RoleDistributor.sanitizeNickname(nickname)
+        var chosenCode = ""
+        repeat(8) {
+            val candidate = RoleDistributor.generateRoomCode()
+            val exists = roomRef(candidate).get().await().exists()
+            if (!exists) {
+                chosenCode = candidate
+                return@repeat
+            }
+        }
+        if (chosenCode.isEmpty()) error("Uygun oda kodu bulunamadı. Tekrar deneyin.")
+
+        val now = System.currentTimeMillis()
+        val metaMap = mapOf(
+            "code" to chosenCode,
+            "hostUid" to uid,
+            "status" to RoomStatus.LOBBY.wire,
+            "playerCount" to 1,
+            "crystalMask" to 0,
+            "bridgeMask" to 0,
+            "gateOpen" to false,
+            "calmMask" to 0,
+            "plateA" to false,
+            "plateB" to false,
+            "plateLockUntil" to 0L,
+            "activeHintId" to 0,
+            "updatedAt" to now
+        )
+        val initialPlayer = PlayerNetState(
+            uid = uid,
+            name = safeName,
+            avatar = avatarId.coerceIn(0, 7),
+            x = 0f,
+            y = 0f,
+            z = 2f,
+            yaw = 0f,
+            roleMask = Role.entries.fold(0) { acc, r -> acc or r.bit },
+            activeRole = Role.EXPLORER.id,
+            ready = true,
+            moving = false,
+            emoteId = 0,
+            emoteTs = 0L,
+            t = now
+        )
+
+        val rootRef = roomRef(chosenCode)
+        // Write meta first so security rules verify hostUid before adding player
+        rootRef.child("meta").setValue(metaMap).await()
+        val playerRef = rootRef.child("players").child(uid)
+        playerRef.onDisconnect().removeValue()
+        rootRef.child("actions").child(uid).onDisconnect().removeValue()
+        playerRef.setValue(playerToMap(initialPlayer)).await()
+
+        cachedSelfState = initialPlayer
+        lastSentState = initialPlayer
+        lastSentTimeMs = now
+        chosenCode
+    }
+
+    override suspend fun joinRoom(
+        roomCode: String,
+        nickname: String,
+        avatarId: Int
+    ): Result<String> = runCatching {
+        val code = roomCode.trim()
+        require(code.matches(Regex("^[0-9]{4}$"))) { "Lütfen 4 haneli sayısal oda kodu gir." }
+
+        val uid = ensureSignedIn().getOrThrow()
+        val snapshot = roomRef(code).get().await()
+        if (!snapshot.exists()) error("Bu oda kodu bulunamadı.")
+
+        val meta = parseMeta(snapshot.child("meta"))
+        val existingPlayers = snapshot.child("players").childrenCount.toInt()
+        val alreadyIn = snapshot.child("players").child(uid).exists()
+
+        if (!alreadyIn && existingPlayers >= 4) {
+            error("Bu oda dolu (en fazla 4 oyuncu).")
+        }
+        if (!alreadyIn && meta.status != RoomStatus.LOBBY) {
+            error("Oyun zaten başlamış.")
+        }
+
+        val now = System.currentTimeMillis()
+        val spawnOffset = existingPlayers * 1.4f - 1.5f
+        val safeName = RoleDistributor.sanitizeNickname(nickname)
+        val selfPlayer = PlayerNetState(
+            uid = uid,
+            name = safeName,
+            avatar = avatarId.coerceIn(0, 7),
+            x = spawnOffset,
+            y = 0f,
+            z = 2.5f,
+            yaw = 0f,
+            roleMask = Role.EXPLORER.bit,
+            activeRole = Role.EXPLORER.id,
+            ready = false,
+            moving = false,
+            emoteId = 0,
+            emoteTs = 0L,
+            t = now
+        )
+
+        val playerRef = roomRef(code).child("players").child(uid)
+        playerRef.onDisconnect().removeValue()
+        roomRef(code).child("actions").child(uid).onDisconnect().removeValue()
+        playerRef.setValue(playerToMap(selfPlayer)).await()
+
+        cachedSelfState = selfPlayer
+        lastSentState = selfPlayer
+        lastSentTimeMs = now
+        code
+    }
+
+    override fun observeRoom(roomCode: String): Flow<RoomSnapshot?> = callbackFlow {
+        val ref = roomRef(roomCode)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (!snapshot.exists()) {
+                    trySend(null)
+                    return
+                }
+                val meta = parseMeta(snapshot.child("meta"))
+                val players = mutableMapOf<String, PlayerNetState>()
+                snapshot.child("players").children.forEach { child ->
+                    val p = parsePlayer(child)
+                    if (p.uid.isNotEmpty()) {
+                        players[p.uid] = p
+                    }
+                }
+                currentUid?.let { uid ->
+                    players[uid]?.let { cachedSelfState = it }
+                }
+                val actions = mutableMapOf<String, PlayerAction>()
+                snapshot.child("actions").children.forEach { child ->
+                    val uid = child.key ?: return@forEach
+                    val kind = ActionKind.fromWire(child.child("kind").getValue(String::class.java))
+                        ?: return@forEach
+                    val target = (child.child("target").getValue(Long::class.java) ?: 0L).toInt()
+                    val ts = child.child("ts").getValue(Long::class.java) ?: 0L
+                    actions[uid] = PlayerAction(uid = uid, kind = kind, target = target, ts = ts)
+                }
+                trySend(RoomSnapshot(meta = meta, players = players, actions = actions))
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("KesifRTDB", "observeRoom cancelled: ${error.message}")
+                trySend(null)
+            }
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    override suspend fun setReady(roomCode: String, ready: Boolean): Result<Unit> = runCatching {
+        val uid = currentUid ?: error("Oturum açık değil.")
+        val current = cachedSelfState ?: PlayerNetState(uid = uid)
+        val updated = current.copy(ready = ready, t = System.currentTimeMillis())
+        roomRef(roomCode).child("players").child(uid).setValue(playerToMap(updated)).await()
+        cachedSelfState = updated
+        lastSentState = updated
+    }
+
+    override suspend fun startGame(roomCode: String, currentSnapshot: RoomSnapshot): Result<Unit> =
+        runCatching {
+            val uid = currentUid ?: error("Oturum açık değil.")
+            if (currentSnapshot.meta.hostUid != uid) error("Oyunu sadece oda sahibi başlatabilir.")
+            val orderedUids = currentSnapshot.players.keys.sorted()
+            if (orderedUids.size < 2) {
+                error("Başlamak için en az 2 oyuncu gerekli.")
+            }
+            val roleMasks = RoleDistributor.assignRoleMasks(orderedUids)
+            val now = System.currentTimeMillis()
+            val updatedMeta = currentSnapshot.meta.copy(
+                status = RoomStatus.PLAYING,
+                playerCount = orderedUids.size.coerceAtMost(4),
+                crystalMask = 0,
+                bridgeMask = 0,
+                gateOpen = false,
+                calmMask = 0,
+                plateA = false,
+                plateB = false,
+                plateLockUntil = 0L,
+                activeHintId = 1,
+                updatedAt = now
+            )
+            // Update own roleMask immediately; other players pick up deterministic assignment
+            // via host meta update + ordered player list inside KesifAdasiGame.
+            roleMasks[uid]?.let { myMask ->
+                val base = cachedSelfState ?: currentSnapshot.players[uid] ?: PlayerNetState(uid = uid)
+                val firstRole = Role.rolesFromMask(myMask).first()
+                val updatedSelf = base.copy(
+                    roleMask = myMask,
+                    activeRole = firstRole.id,
+                    ready = true,
+                    t = now
+                )
+                cachedSelfState = updatedSelf
+                roomRef(roomCode).child("players").child(uid).setValue(playerToMap(updatedSelf)).await()
+            }
+            roomRef(roomCode).child("meta").setValue(metaToMap(updatedMeta)).await()
+        }
+
+    override fun sendSelfStateThrottled(
+        roomCode: String,
+        state: PlayerNetState,
+        force: Boolean
+    ) {
+        val uid = currentUid ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSentTimeMs < MIN_SEND_INTERVAL_MS) return
+
+        val prev = lastSentState
+        if (!force && prev != null) {
+            val movedEnough = abs(state.x - prev.x) > POS_EPSILON ||
+                abs(state.y - prev.y) > POS_EPSILON ||
+                abs(state.z - prev.z) > POS_EPSILON ||
+                abs(state.yaw - prev.yaw) > YAW_EPSILON
+            val stateChanged = state.moving != prev.moving ||
+                state.roleMask != prev.roleMask ||
+                state.activeRole != prev.activeRole ||
+                state.ready != prev.ready
+            if (!movedEnough && !stateChanged) return
+        }
+
+        val clamped = state.copy(
+            uid = uid,
+            x = state.x.coerceIn(-55f, 55f),
+            y = state.y.coerceIn(-4f, 18f),
+            z = state.z.coerceIn(-55f, 55f),
+            yaw = normalizeYaw(state.yaw),
+            t = now
+        )
+        cachedSelfState = clamped
+        lastSentState = clamped
+        lastSentTimeMs = now
+
+        roomRef(roomCode).child("players").child(uid).setValue(playerToMap(clamped))
+    }
+
+    override suspend fun sendEmote(roomCode: String, emoteId: Int): Result<Unit> = runCatching {
+        val uid = currentUid ?: error("Oturum açık değil.")
+        val base = cachedSelfState ?: PlayerNetState(uid = uid)
+        val now = System.currentTimeMillis()
+        val updated = base.copy(
+            emoteId = emoteId.coerceIn(0, 16),
+            emoteTs = now,
+            t = now
+        )
+        cachedSelfState = updated
+        lastSentState = updated
+        lastSentTimeMs = now
+        roomRef(roomCode).child("players").child(uid).setValue(playerToMap(updated)).await()
+    }
+
+    override suspend fun sendAction(
+        roomCode: String,
+        kind: ActionKind,
+        target: Int
+    ): Result<Unit> = runCatching {
+        val uid = currentUid ?: error("Oturum açık değil.")
+        val actionMap = mapOf(
+            "kind" to kind.wire,
+            "target" to target.coerceIn(0, 10),
+            "ts" to System.currentTimeMillis()
+        )
+        roomRef(roomCode).child("actions").child(uid).setValue(actionMap).await()
+    }
+
+    override suspend fun updateHostMeta(roomCode: String, meta: RoomMeta): Result<Unit> =
+        runCatching {
+            val uid = currentUid ?: return@runCatching
+            if (meta.hostUid != uid) return@runCatching
+            roomRef(roomCode).child("meta").setValue(metaToMap(meta.copy(updatedAt = System.currentTimeMillis()))).await()
+        }
+
+    override suspend fun updatePlayerRoleMask(
+        roomCode: String,
+        targetUid: String,
+        roleMask: Int
+    ): Result<Unit> = runCatching {
+        // Security rules allow players to write only their own node.
+        if (targetUid != currentUid) return@runCatching
+        val base = cachedSelfState ?: PlayerNetState(uid = targetUid)
+        val firstRole = Role.rolesFromMask(roleMask).first()
+        val updated = base.copy(
+            roleMask = roleMask.coerceIn(0, 15),
+            activeRole = firstRole.id,
+            t = System.currentTimeMillis()
+        )
+        cachedSelfState = updated
+        roomRef(roomCode).child("players").child(targetUid).setValue(playerToMap(updated)).await()
+    }
+
+    override suspend fun leaveRoom(
+        roomCode: String,
+        currentSnapshot: RoomSnapshot?
+    ): Result<Unit> = runCatching {
+        val uid = currentUid ?: return@runCatching
+        val rootRef = roomRef(roomCode)
+        val playerCount = currentSnapshot?.players?.size ?: 1
+        val isHost = currentSnapshot?.meta?.hostUid == uid
+        if (playerCount <= 1 || isHost) {
+            rootRef.removeValue().await()
+        } else {
+            rootRef.child("actions").child(uid).removeValue().await()
+            rootRef.child("players").child(uid).removeValue().await()
+        }
+        cachedSelfState = null
+        lastSentState = null
+    }
+
+    override suspend fun completeAndDeleteRoom(roomCode: String): Result<Unit> = runCatching {
+        roomRef(roomCode).removeValue().await()
+        cachedSelfState = null
+        lastSentState = null
+    }
+
+    private fun playerToMap(p: PlayerNetState): Map<String, Any> = mapOf(
+        "uid" to p.uid,
+        "name" to RoleDistributor.sanitizeNickname(p.name),
+        "avatar" to p.avatar.coerceIn(0, 7),
+        "x" to round2(p.x),
+        "y" to round2(p.y),
+        "z" to round2(p.z),
+        "yaw" to round1(normalizeYaw(p.yaw)),
+        "roleMask" to p.roleMask.coerceIn(0, 15),
+        "activeRole" to p.activeRole.coerceIn(0, 3),
+        "ready" to p.ready,
+        "moving" to p.moving,
+        "emoteId" to p.emoteId.coerceIn(0, 16),
+        "emoteTs" to p.emoteTs,
+        "t" to p.t
+    )
+
+    private fun metaToMap(m: RoomMeta): Map<String, Any> = mapOf(
+        "code" to m.code,
+        "hostUid" to m.hostUid,
+        "status" to m.status.wire,
+        "playerCount" to m.playerCount.coerceIn(0, 4),
+        "crystalMask" to m.crystalMask.coerceIn(0, 15),
+        "bridgeMask" to m.bridgeMask.coerceIn(0, 15),
+        "gateOpen" to m.gateOpen,
+        "calmMask" to m.calmMask.coerceIn(0, 15),
+        "plateA" to m.plateA,
+        "plateB" to m.plateB,
+        "plateLockUntil" to m.plateLockUntil,
+        "activeHintId" to m.activeHintId.coerceIn(0, 20),
+        "updatedAt" to m.updatedAt
+    )
+
+    private fun parseMeta(snap: DataSnapshot): RoomMeta = RoomMeta(
+        code = snap.child("code").getValue(String::class.java).orEmpty(),
+        hostUid = snap.child("hostUid").getValue(String::class.java).orEmpty(),
+        status = RoomStatus.fromWire(snap.child("status").getValue(String::class.java)),
+        playerCount = (snap.child("playerCount").getValue(Long::class.java) ?: 0L).toInt(),
+        crystalMask = (snap.child("crystalMask").getValue(Long::class.java) ?: 0L).toInt(),
+        bridgeMask = (snap.child("bridgeMask").getValue(Long::class.java) ?: 0L).toInt(),
+        gateOpen = snap.child("gateOpen").getValue(Boolean::class.java) ?: false,
+        calmMask = (snap.child("calmMask").getValue(Long::class.java) ?: 0L).toInt(),
+        plateA = snap.child("plateA").getValue(Boolean::class.java) ?: false,
+        plateB = snap.child("plateB").getValue(Boolean::class.java) ?: false,
+        plateLockUntil = snap.child("plateLockUntil").getValue(Long::class.java) ?: 0L,
+        activeHintId = (snap.child("activeHintId").getValue(Long::class.java) ?: 0L).toInt(),
+        updatedAt = snap.child("updatedAt").getValue(Long::class.java) ?: 0L
+    )
+
+    private fun parsePlayer(snap: DataSnapshot): PlayerNetState = PlayerNetState(
+        uid = snap.child("uid").getValue(String::class.java) ?: snap.key.orEmpty(),
+        name = snap.child("name").getValue(String::class.java) ?: "Kaşif",
+        avatar = (snap.child("avatar").getValue(Long::class.java) ?: 0L).toInt(),
+        x = (snap.child("x").getValue(Number::class.java)?.toFloat() ?: 0f),
+        y = (snap.child("y").getValue(Number::class.java)?.toFloat() ?: 0f),
+        z = (snap.child("z").getValue(Number::class.java)?.toFloat() ?: 0f),
+        yaw = (snap.child("yaw").getValue(Number::class.java)?.toFloat() ?: 0f),
+        roleMask = (snap.child("roleMask").getValue(Long::class.java) ?: 1L).toInt(),
+        activeRole = (snap.child("activeRole").getValue(Long::class.java) ?: 0L).toInt(),
+        ready = snap.child("ready").getValue(Boolean::class.java) ?: false,
+        moving = snap.child("moving").getValue(Boolean::class.java) ?: false,
+        emoteId = (snap.child("emoteId").getValue(Long::class.java) ?: 0L).toInt(),
+        emoteTs = snap.child("emoteTs").getValue(Long::class.java) ?: 0L,
+        t = snap.child("t").getValue(Long::class.java) ?: 0L
+    )
+
+    private fun normalizeYaw(yaw: Float): Float {
+        var result = yaw % 360f
+        if (result > 180f) result -= 360f
+        if (result < -180f) result += 360f
+        return result
+    }
+
+    private fun round2(v: Float): Double = (kotlin.math.round(v * 100f) / 100.0)
+    private fun round1(v: Float): Double = (kotlin.math.round(v * 10f) / 10.0)
+
+    companion object {
+        const val MIN_SEND_INTERVAL_MS = 100L // Strictly <= 10 Hz
+        const val POS_EPSILON = 0.05f
+        const val YAW_EPSILON = 2.5f
+    }
+}

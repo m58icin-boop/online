@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "740672122724",
+    "project_id": "cocuk-2459c",
+    "storage_bucket": "cocuk-2459c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:740672122724:android:3d4ed915b21f2f69751471",
+        "android_client_info": {
+          "package_name": "com.aistudio.starvale.mmoqrz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDFrYOprs0TQ0WyQa-rHHDh13gOcoeJ0Pw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
