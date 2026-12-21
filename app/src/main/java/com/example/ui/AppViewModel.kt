@@ -39,6 +39,7 @@ data class AppUiState(
     val screen: AppScreen = AppScreen.MENU,
     val nickname: String = "Gezgin",
     val avatarId: Int = 0,
+    val audioEnabled: Boolean = true,
     val heroGear: HeroGear = HeroGear(),
     val roomCode: String = "",
     val selfUid: String = "",
@@ -78,6 +79,7 @@ class AppViewModel @JvmOverloads constructor(
         AppUiState(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
             avatarId = prefs.getInt("avatarId", 0).coerceIn(0, 4),
+            audioEnabled = prefs.getBoolean("audioEnabled", true),
             heroGear = initialGear,
             isCloudBackend = repository.isCloudBackend,
             backendNotice = repository.backendNotice
@@ -94,6 +96,7 @@ class AppViewModel @JvmOverloads constructor(
     init {
         gameInput.heroGear = initialGear
         gameInput.previewAvatarId = _uiState.value.avatarId
+        gameInput.audioEnabled = _uiState.value.audioEnabled
         viewModelScope.launch {
             repository.ensureSignedIn().onSuccess { uid ->
                 _uiState.update { it.copy(selfUid = uid) }
@@ -151,6 +154,18 @@ class AppViewModel @JvmOverloads constructor(
 
     fun triggerHeroPreviewAction() {
         gameInput.triggerPreviewAction()
+    }
+
+    fun playUiSound() {
+        gameInput.triggerUiClick()
+    }
+
+    fun toggleAudio() {
+        val enabled = !_uiState.value.audioEnabled
+        gameInput.audioEnabled = enabled
+        gameInput.triggerUiClick()
+        prefs.edit().putBoolean("audioEnabled", enabled).apply()
+        _uiState.update { it.copy(audioEnabled = enabled) }
     }
 
     fun toggleQuickChat(show: Boolean) {

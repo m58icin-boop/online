@@ -20,10 +20,12 @@ class GameInputState {
     @Volatile var heroGear: HeroGear = HeroGear()
     @Volatile var previewAvatarId: Int = 0
     @Volatile var showHeroPreview: Boolean = true
+    @Volatile var audioEnabled: Boolean = true
 
     private val actionPressed = AtomicBoolean(false)
     private val nextBossWavePressed = AtomicBoolean(false)
     private val previewActionPressed = AtomicBoolean(false)
+    private val uiClickRequested = AtomicBoolean(false)
     private val selectedRoleRef = AtomicReference<Role?>(null)
     private val latestSnapshotRef = AtomicReference<RoomSnapshot?>(null)
 
@@ -53,6 +55,12 @@ class GameInputState {
     }
 
     fun consumePreviewAction(): Boolean = previewActionPressed.getAndSet(false)
+
+    fun triggerUiClick() {
+        uiClickRequested.set(true)
+    }
+
+    fun consumeUiClick(): Boolean = uiClickRequested.getAndSet(false)
 
     fun setSelectedRole(role: Role) {
         selectedRoleRef.set(role)

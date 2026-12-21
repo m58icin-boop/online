@@ -14,9 +14,28 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,9 +44,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -46,6 +73,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
 import com.example.game.KesifAdasiGame
+import com.example.network.parseRoomInviteCode
 import com.example.ui.AppScreen
 import com.example.ui.AppViewModel
 import com.example.ui.GameHudOverlay
@@ -54,13 +82,17 @@ import com.example.ui.MenuScreen
 import com.example.ui.OpenRoomsScreen
 import com.example.ui.RolesGuideDialog
 import com.example.ui.UpdateDialog
+import com.example.ui.theme.CloudCream
+import com.example.ui.theme.LagoonBlue
+import com.example.ui.theme.SunAmber
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.delay
 
 /**
  * MainActivity extends libGDX's AndroidApplication while implementing Jetpack Lifecycle,
  * ViewModelStore, SavedStateRegistry, and OnBackPressedDispatcher owners.
  * - Initializes libGDX synchronously in onCreate() so lifecycle callbacks never NPE.
- * - Handles deep-link room invites (kesifadasi://join?code=XXXX) and Android Share Sheet invites.
+ * - Handles deep-link room invites (kesifadasi://join?code=XXX).
  * - Requests RECORD_AUDIO automatically when entering a room so voice chat opens immediately.
  */
 class MainActivity :
@@ -95,6 +127,7 @@ class MainActivity :
             this,
             ViewModelProvider.AndroidViewModelFactory.getInstance(application)
         )[AppViewModel::class.java]
+        handleRoomInvite(intent)
 
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
@@ -182,6 +215,14 @@ class MainActivity :
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleRoomInvite(intent)
+    }
+
+    private fun handleRoomInvite(inviteIntent: Intent?) {
+        val roomCode = parseRoomInviteCode(inviteIntent?.data?.toString()) ?: return
+        viewModel.playUiSound()
+        viewModel.joinOpenRoom(roomCode)
     }
 
     private fun requestMicPermission(autoPrompt: Boolean) {
@@ -282,6 +323,12 @@ private fun KesifAdasiRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    var showSplash by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        delay(1900L)
+        showSplash = false
+    }
 
     // Automatically check / request RECORD_AUDIO once per room session so voice chat opens right away
     LaunchedEffect(state.screen) {
@@ -316,11 +363,27 @@ private fun KesifAdasiRoot(
         AppScreen.MENU -> MenuScreen(
             state = state,
             onNicknameChange = viewModel::updateNickname,
-            onSelectAvatar = viewModel::selectAvatar,
-            onHeroPreviewTap = viewModel::triggerHeroPreviewAction,
-            onPlayClick = viewModel::openRoomsBrowser,
-            onOpenGuide = { viewModel.toggleGuideModal(true) },
-            onOpenUpdates = viewModel::openUpdateDialog,
+            onSelectAvatar = {
+                viewModel.playUiSound()
+                viewModel.selectAvatar(it)
+            },
+            onHeroPreviewTap = {
+                viewModel.playUiSound()
+                viewModel.triggerHeroPreviewAction()
+            },
+            onPlayClick = {
+                viewModel.playUiSound()
+                viewModel.openRoomsBrowser()
+            },
+            onOpenGuide = {
+                viewModel.playUiSound()
+                viewModel.toggleGuideModal(true)
+            },
+            onOpenUpdates = {
+                viewModel.playUiSound()
+                viewModel.openUpdateDialog()
+            },
+            onToggleAudio = viewModel::toggleAudio,
             updateState = updateState,
             onDismissError = viewModel::clearError
         )
@@ -330,9 +393,18 @@ private fun KesifAdasiRoot(
             OpenRoomsScreen(
                 state = state,
                 onBack = viewModel::closeRoomsBrowser,
-                onRefresh = viewModel::refreshOpenRooms,
-                onCreateRoom = viewModel::createRoom,
-                onJoinRoom = viewModel::joinOpenRoom,
+                onRefresh = {
+                    viewModel.playUiSound()
+                    viewModel.refreshOpenRooms()
+                },
+                onCreateRoom = {
+                    viewModel.playUiSound()
+                    viewModel.createRoom()
+                },
+                onJoinRoom = {
+                    viewModel.playUiSound()
+                    viewModel.joinOpenRoom(it)
+                },
                 onDismissError = viewModel::clearError
             )
         }
@@ -378,6 +450,7 @@ private fun KesifAdasiRoot(
                 onNextBossWave = viewModel::spawnNextBossWave,
                 onCompleteAndExit = { viewModel.finishAndReturnToMenu(deleteRoom = true) },
                 onToggleDebug = viewModel::toggleDebugOverlay,
+                onToggleAudio = viewModel::toggleAudio,
                 onCopyDebugReport = {
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cb?.setPrimaryClip(ClipData.newPlainText("Keşif Adası Debug", viewModel.buildDebugReport()))
@@ -399,6 +472,14 @@ private fun KesifAdasiRoot(
             onDownloadAndInstall = viewModel::downloadUpdate,
             onRetryInstall = viewModel::retryInstallUpdate
         )
+    }
+
+    AnimatedVisibility(
+        visible = showSplash,
+        enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(380)),
+        exit = fadeOut(tween(350))
+    ) {
+        SplashOverlay()
     }
 
     var lastCrashReport by remember {
@@ -443,5 +524,66 @@ private fun KesifAdasiRoot(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SplashOverlay() {
+    val pulse by rememberInfiniteTransition().animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1050),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splashLogoPulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF0C3049), Color(0xFF116B83), Color(0xFF12344D))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_kesif_icon),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(132.dp)
+                    .graphicsLayer {
+                        scaleX = pulse
+                        scaleY = pulse
+                    }
+            )
+            Text(
+                text = stringResource(id = R.string.app_name),
+                style = MaterialTheme.typography.displaySmall,
+                color = CloudCream
+            )
+            Text(
+                text = "Ada seni bekliyor",
+                style = MaterialTheme.typography.titleMedium,
+                color = CloudCream.copy(alpha = 0.82f),
+                textAlign = TextAlign.Center
+            )
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(0.38f),
+                color = SunAmber,
+                trackColor = LagoonBlue.copy(alpha = 0.55f)
+            )
+            Text(
+                text = "Yükleniyor",
+                style = MaterialTheme.typography.labelLarge,
+                color = CloudCream.copy(alpha = 0.72f)
+            )
+        }
     }
 }

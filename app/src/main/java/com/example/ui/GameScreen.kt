@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -88,7 +90,8 @@ fun GameHudOverlay(
     onCompleteAndExit: () -> Unit,
     onToggleDebug: () -> Unit = {},
     onCopyDebugReport: () -> Unit = {},
-    onClearDebugLogs: () -> Unit = {}
+    onClearDebugLogs: () -> Unit = {},
+    onToggleAudio: () -> Unit = {}
 ) {
     val hud = state.hud
     val isHost = state.roomSnapshot?.meta?.hostUid == state.selfUid
@@ -210,6 +213,23 @@ fun GameHudOverlay(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                        IconButton(
+                            onClick = onToggleAudio,
+                            modifier = Modifier
+                                .background(GlassDark, CircleShape)
+                                .testTag("hud_audio_button")
+                        ) {
+                            Icon(
+                                imageVector = if (state.audioEnabled) {
+                                    Icons.Rounded.VolumeUp
+                                } else {
+                                    Icons.Rounded.VolumeOff
+                                },
+                                contentDescription = stringResource(id = R.string.cd_audio_toggle),
+                                tint = CloudCream
+                            )
+                        }
 
                         IconButton(
                             onClick = onOpenGuide,

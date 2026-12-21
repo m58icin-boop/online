@@ -107,6 +107,10 @@ class KesifAdasiGame(
             localHeroHp = inputState.heroGear.totalMaxHp(AvatarStyle.byId(initialAvatarId))
             attackCooldownTimer = 0f
             shieldTimer = 0f
+            selfAttackAnimTimer = 0f
+            selfHitAnimTimer = 0f
+            selfDeathAnimTimer = 0f
+            footstepTimer = 0f
             combatToastTr = null
             combatToastTimer = 0f
             bossSlamTimer = 2.5f
@@ -129,6 +133,7 @@ class KesifAdasiGame(
     private lateinit var textures: ProceduralTextures
     private lateinit var factory: LowPolyModelFactory
     private lateinit var assetLoader: KenneyAssetLoader
+    private var gameAudio: GameAudio? = null
 
     private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -220,6 +225,9 @@ class KesifAdasiGame(
     private var attackCooldownTimer: Float = 0f
     private var shieldTimer: Float = 0f
     private var selfAttackAnimTimer: Float = 0f
+    private var selfHitAnimTimer: Float = 0f
+    private var selfDeathAnimTimer: Float = 0f
+    private var footstepTimer: Float = 0f
     private var combatToastTr: String? = null
     private var combatToastTimer: Float = 0f
 
@@ -653,6 +661,8 @@ class KesifAdasiGame(
         }
 
         // Frame 2: build ocean, particles, textures, and island meshes
+        if (gameAudio == null) gameAudio = GameAudio(inputState)
+        gameAudio?.update()
         ensureWorldReady()
 
         // Frame 3: merge static props into ModelCache for steady high FPS
@@ -688,6 +698,8 @@ class KesifAdasiGame(
         if (attackCooldownTimer > 0f) attackCooldownTimer = (attackCooldownTimer - dt).coerceAtLeast(0f)
         if (shieldTimer > 0f) shieldTimer = (shieldTimer - dt).coerceAtLeast(0f)
         if (selfAttackAnimTimer > 0f) selfAttackAnimTimer = (selfAttackAnimTimer - dt).coerceAtLeast(0f)
+        if (selfHitAnimTimer > 0f) selfHitAnimTimer = (selfHitAnimTimer - dt).coerceAtLeast(0f)
+        if (selfDeathAnimTimer > 0f) selfDeathAnimTimer = (selfDeathAnimTimer - dt).coerceAtLeast(0f)
         if (bossAttackAnimTimer > 0f) bossAttackAnimTimer = (bossAttackAnimTimer - dt).coerceAtLeast(0f)
         if (combatToastTimer > 0f) {
             combatToastTimer = (combatToastTimer - dt).coerceAtLeast(0f)
@@ -772,6 +784,15 @@ class KesifAdasiGame(
 
         // 1. Update local player movement + sprint dust particles
         updateLocalMovement(dt, meta, activeRole, effectiveRoleMask, selfRemote)
+        if (localMoving) {
+            footstepTimer -= dt
+            if (footstepTimer <= 0f) {
+                gameAudio?.playFootstep()
+                footstepTimer = 0.42f
+            }
+        } else {
+            footstepTimer = 0f
+        }
         if (dashTimer > 0f && localMoving) {
             effects3D.spawnSprintTrail(localPos.x, localPos.y, localPos.z, 0xFFFFB703, dt)
         } else if (localMoving) {
@@ -796,6 +817,7 @@ class KesifAdasiGame(
                     if (attackCooldownTimer <= 0f) {
                         attackCooldownTimer = heroStyle.attackCooldownSec
                         selfAttackAnimTimer = 0.42f
+                        gameAudio?.playAttack(initialAvatarId)
                         val baseAtk = currentGear.totalAttack(heroStyle)
                         val isCrit = Random.nextFloat() < heroStyle.critChance
                         val dmg = if (isCrit) baseAtk * 2 else baseAtk
@@ -846,6 +868,7 @@ class KesifAdasiGame(
                     dashTimer = 2.6f
                     effects3D.spawnBurst(localPos.x, 0.8f, localPos.z, 0xFFFFB703, count = 14, speed = 4.2f)
                 } else {
+                    gameAudio?.playAction(prompt.kind)
                     // Instant optimistic visual + collision update so actions feel crisp on every device
                     val optUpdated = applyActionToMeta(prompt.kind, prompt.targetId, meta)
                     optimisticBridgeMask = optimisticBridgeMask or optUpdated.bridgeMask
@@ -895,13 +918,17 @@ class KesifAdasiGame(
                         afterArmor
                     }
                     localHeroHp = (localHeroHp - mitigated).coerceAtLeast(0)
+                    gameAudio?.playHit()
                     triggerCameraShake(0.24f, 0.30f)
                     if (localHeroHp <= 0) {
+                        selfDeathAnimTimer = 0.85f
+                        selfHitAnimTimer = 0f
                         localPos = vec3(0f, 0f, 11.0f)
                         localHeroHp = heroMaxHp
                         effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, 0xFF2ECC71, count = 22, speed = 5.0f)
                         showCombatToast("Yeniden doğdun! (Tam Can)", 1.8f)
                     } else {
+                        selfHitAnimTimer = 0.34f
                         showCombatToast("Boss darbesi -$mitigated Can!", 1.15f)
                     }
                 }
@@ -1145,11 +1172,13 @@ class KesifAdasiGame(
             }
         }
         if (meta.gateOpen && !prevGateOpen) {
+            gameAudio?.playGateOpen()
             effects3D.spawnBurst(0f, 1.8f, IslandWorldData.GATE_Z, 0xFFFFCA3A, count = 38, speed = 7.5f)
             triggerCameraShake(0.45f, 0.48f)
         }
         // Shared Raid Boss spawned!
         if (meta.bossWave > prevBossWave && meta.bossHp > 0) {
+            gameAudio?.playBossSpawn()
             prevBossWave = meta.bossWave
             lastLootSummary = null
             bossRenderX = meta.bossX
@@ -1161,6 +1190,7 @@ class KesifAdasiGame(
         }
         // Shared Raid Boss defeated -> grant Silah + Zırh + Can loot upgrades!
         if (meta.isBossDefeated && meta.bossWave > lastLootedWave) {
+            gameAudio?.playLoot()
             lastLootedWave = meta.bossWave
             effects3D.spawnBurst(meta.bossX, 2.4f, meta.bossZ, 0xFFFFD166, count = 56, speed = 9.5f)
             effects3D.spawnBurst(meta.bossX, 1.6f, meta.bossZ, 0xFF2ECC71, count = 30, speed = 7.0f)
@@ -1549,18 +1579,36 @@ class KesifAdasiGame(
             val updated = target.copy(x = ix, y = bob, z = iz, yaw = iyaw)
             interpolatedPlayers[uid] = updated
 
-            // Smooth skeletal Idle / Running_A switching for KayKit GLB heroes
+            // Smooth skeletal combat and locomotion animations for KayKit GLB heroes
             playerAnimControllers[uid]?.let { ctrl ->
-                val desiredAnim = if (target.moving) "Running_A" else "Idle"
+                val isLocal = uid == selfUid
+                val desiredAnim = when {
+                    isLocal && selfDeathAnimTimer > 0f -> "Death"
+                    isLocal && selfAttackAnimTimer > 0f -> "Attack"
+                    isLocal && selfHitAnimTimer > 0f -> "Hit"
+                    target.moving -> "Running_A"
+                    else -> "Idle"
+                }
                 if (playerAnimNames[uid] != desiredAnim) {
-                    val hasClip = instance.model.getAnimation(desiredAnim) != null
                     val clipName = when {
-                        hasClip -> desiredAnim
-                        target.moving && instance.model.getAnimation("Walking_A") != null -> "Walking_A"
+                        desiredAnim == "Death" -> listOf("Death_A", "Death_B").firstOrNull {
+                            instance.model.getAnimation(it) != null
+                        } ?: "Idle"
+                        desiredAnim == "Attack" -> listOf(
+                            "1H_Melee_Attack_Slash_Diagonal",
+                            "1H_Melee_Attack_Chop",
+                            "1H_Melee_Attack_Stab"
+                        ).firstOrNull { instance.model.getAnimation(it) != null } ?: "Idle"
+                        desiredAnim == "Hit" -> listOf("Hit_A", "Hit_B").firstOrNull {
+                            instance.model.getAnimation(it) != null
+                        } ?: "Idle"
+                        desiredAnim == "Running_A" && instance.model.getAnimation("Running_A") != null -> "Running_A"
+                        desiredAnim == "Running_A" && instance.model.getAnimation("Walking_A") != null -> "Walking_A"
                         else -> "Idle"
                     }
                     runCatching {
-                        ctrl.animate(clipName, -1, 1.0f, null, 0.16f)
+                        val loopCount = if (desiredAnim in setOf("Attack", "Hit", "Death")) 1 else -1
+                        ctrl.animate(clipName, loopCount, 1.0f, null, 0.12f)
                         playerAnimNames[uid] = desiredAnim
                     }
                 }
@@ -1815,7 +1863,17 @@ class KesifAdasiGame(
         return a + diff * t
     }
 
+    override fun pause() {
+        gameAudio?.pause()
+    }
+
+    override fun resume() {
+        gameAudio?.resume()
+    }
+
     override fun dispose() {
+        gameAudio?.dispose()
+        gameAudio = null
         networkScope.cancel()
         if (::assetLoader.isInitialized) assetLoader.dispose()
         if (::skyDome.isInitialized) skyDome.dispose()

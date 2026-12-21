@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -78,6 +80,7 @@ fun MenuScreen(
     onPlayClick: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onToggleAudio: () -> Unit = {},
     updateState: UpdateUiState,
     onDismissError: () -> Unit
 ) {
@@ -159,6 +162,23 @@ fun MenuScreen(
                                     color = DeepLagoonInk
                                 )
                             }
+                        }
+
+                        IconButton(
+                            onClick = onToggleAudio,
+                            modifier = Modifier
+                                .background(GlassLight, CircleShape)
+                                .testTag("menu_audio_button")
+                        ) {
+                            Icon(
+                                imageVector = if (state.audioEnabled) {
+                                    Icons.Rounded.VolumeUp
+                                } else {
+                                    Icons.Rounded.VolumeOff
+                                },
+                                contentDescription = stringResource(id = R.string.cd_audio_toggle),
+                                tint = DeepLagoonInk
+                            )
                         }
 
                         IconButton(

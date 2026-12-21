@@ -25,4 +25,5 @@
     <string name="cd_leave_game">Oyundan ayrıl</string>
     <string name="cd_hero_background">Keşif Adası 3B illüstrasyonu</string>
     <string name="cd_update_button">Güncellemeleri kontrol et</string>
+    <string name="cd_audio_toggle">Müzik ve ses efektlerini aç veya kapat</string>
 </resources>
