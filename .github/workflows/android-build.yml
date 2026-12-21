@@ -2,11 +2,6 @@ name: Android Build & GitHub Release
 
 on:
   push:
-    branches:
-      - main
-      - master
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -72,73 +67,29 @@ jobs:
             echo "::warning::app/google-services.json bulunamadı; APK yerel pratik modunda derlenecek."
           fi
 
-      - name: Restore consistent signing keystore
-        id: sign
+      - name: Verify fixed debug signing key
         shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > my-upload-key.jks
-            echo "KEYSTORE_PATH=$PWD/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "Release signing configured."
-          else
-            if [ -f debug.keystore ]; then
-              echo "Using existing debug.keystore."
-            elif [ -f debug.keystore.base64 ]; then
-              tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
-              echo "Restored debug.keystore from debug.keystore.base64."
-            elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > debug.keystore
-              echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
-            else
-              echo "No debug keystore found; generating debug.keystore with keytool."
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-          fi
+          test -s signing/debug.keystore
+          keytool -list -keystore signing/debug.keystore \
+            -storepass android -alias androiddebugkey
 
       - name: Build APK
         shell: bash
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            GRADLE_CMD="./gradlew"
-          else
-            echo "gradlew not found; using Gradle 9.3.1 installed by setup-gradle."
-            GRADLE_CMD="gradle"
-          fi
+          chmod +x gradlew
           VER_NAME="${{ steps.ver.outputs.version_name }}"
           VER_CODE="${{ steps.ver.outputs.version_code }}"
           REPO="${{ github.repository }}"
-          if [ "${{ steps.sign.outputs.mode }}" = "release" ]; then
-            "$GRADLE_CMD" :app:assembleRelease --no-daemon \
-              -PappVersionName="$VER_NAME" \
-              -PappVersionCode="$VER_CODE" \
-              -PgithubRepo="$REPO"
-            cp app/build/outputs/apk/release/app-release.apk "kesif-adasi-v${VER_NAME}.apk"
-          else
-            "$GRADLE_CMD" :app:assembleDebug --no-daemon \
-              -PappVersionName="$VER_NAME" \
-              -PappVersionCode="$VER_CODE" \
-              -PgithubRepo="$REPO"
-            cp app/build/outputs/apk/debug/app-debug.apk "kesif-adasi-v${VER_NAME}.apk"
-          fi
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon \
+            -PappVersionName="$VER_NAME" \
+            -PappVersionCode="$VER_CODE" \
+            -PgithubRepo="$REPO"
+          cp app/build/outputs/apk/debug/app-debug.apk "kesif-adasi-v${VER_NAME}.apk"
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs "kesif-adasi-v${VER_NAME}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
