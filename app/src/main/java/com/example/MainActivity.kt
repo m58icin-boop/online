@@ -51,6 +51,7 @@ import com.example.ui.AppViewModel
 import com.example.ui.GameHudOverlay
 import com.example.ui.LobbyScreen
 import com.example.ui.MenuScreen
+import com.example.ui.OpenRoomsScreen
 import com.example.ui.RolesGuideDialog
 import com.example.ui.UpdateDialog
 import com.example.ui.theme.MyApplicationTheme
@@ -95,8 +96,6 @@ class MainActivity :
             ViewModelProvider.AndroidViewModelFactory.getInstance(application)
         )[AppViewModel::class.java]
 
-        handleInviteIntent(intent)
-
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
             useCompass = false
@@ -108,7 +107,7 @@ class MainActivity :
             a = 8
             depth = 24
             stencil = 8
-            numSamples = 2
+            numSamples = 0
         }
 
         val initialState = viewModel.uiState.value
@@ -119,6 +118,11 @@ class MainActivity :
             initialAvatarId = initialState.avatarId,
             repository = viewModel.repository,
             inputState = viewModel.gameInput,
+            onLootEarned = { loot ->
+                runOnUiThread {
+                    viewModel.onLootEarned(loot)
+                }
+            },
             onHudUpdate = { hudSnap ->
                 runOnUiThread {
                     viewModel.onHudSnapshotFromEngine(hudSnap)
@@ -157,7 +161,6 @@ class MainActivity :
                             requestMicPermission(autoPrompt)
                         },
                         onResetMicPrompt = { hasAutoPromptedMic = false },
-                        onShareInvite = { code -> shareRoomInvite(code) },
                         onSessionChanged = { active, roomCode, uid, nickname, avatarId ->
                             kesifGame.configureSession(
                                 active = active,
@@ -179,30 +182,6 @@ class MainActivity :
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleInviteIntent(intent)
-    }
-
-    private fun handleInviteIntent(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme == "kesifadasi" && data.host == "join") {
-            val code = data.getQueryParameter("code").orEmpty()
-            if (code.length == 3) {
-                viewModel.applyInviteCode(code)
-            }
-        }
-    }
-
-    private fun shareRoomInvite(roomCode: String) {
-        if (roomCode.isBlank()) return
-        val message = "Keşif Adası'nda 3B co-op maceraya katıl!\n" +
-            "Oda Kodu: $roomCode\n" +
-            "Hızlı Katıl: kesifadasi://join?code=$roomCode"
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Keşif Adası Daveti — #$roomCode")
-            putExtra(Intent.EXTRA_TEXT, message)
-        }
-        startActivity(Intent.createChooser(shareIntent, "Arkadaşını Davet Et"))
     }
 
     private fun requestMicPermission(autoPrompt: Boolean) {
@@ -297,7 +276,6 @@ private fun KesifAdasiRoot(
     viewModel: AppViewModel,
     onRequestMicPermission: (autoPrompt: Boolean) -> Unit,
     onResetMicPrompt: () -> Unit,
-    onShareInvite: (String) -> Unit,
     onSessionChanged: (active: Boolean, roomCode: String, uid: String, nickname: String, avatarId: Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -323,6 +301,8 @@ private fun KesifAdasiRoot(
     }
 
     LaunchedEffect(state.screen, state.roomCode, state.selfUid, state.nickname, state.avatarId) {
+        viewModel.gameInput.showHeroPreview = (state.screen == AppScreen.MENU)
+        viewModel.gameInput.previewAvatarId = state.avatarId
         onSessionChanged(
             state.screen == AppScreen.PLAYING,
             state.roomCode,
@@ -337,16 +317,25 @@ private fun KesifAdasiRoot(
             state = state,
             onNicknameChange = viewModel::updateNickname,
             onSelectAvatar = viewModel::selectAvatar,
-            onCreateRoom = viewModel::createRoom,
-            onOpenJoinDialog = { viewModel.toggleJoinDialog(true) },
-            onCloseJoinDialog = { viewModel.toggleJoinDialog(false) },
-            onJoinCodeChange = viewModel::updateJoinCode,
-            onConfirmJoin = viewModel::joinRoom,
+            onHeroPreviewTap = viewModel::triggerHeroPreviewAction,
+            onPlayClick = viewModel::openRoomsBrowser,
             onOpenGuide = { viewModel.toggleGuideModal(true) },
             onOpenUpdates = viewModel::openUpdateDialog,
             updateState = updateState,
             onDismissError = viewModel::clearError
         )
+
+        AppScreen.OPEN_ROOMS -> {
+            BackHandler { viewModel.closeRoomsBrowser() }
+            OpenRoomsScreen(
+                state = state,
+                onBack = viewModel::closeRoomsBrowser,
+                onRefresh = viewModel::refreshOpenRooms,
+                onCreateRoom = viewModel::createRoom,
+                onJoinRoom = viewModel::joinOpenRoom,
+                onDismissError = viewModel::clearError
+            )
+        }
 
         AppScreen.LOBBY -> {
             BackHandler { viewModel.finishAndReturnToMenu(deleteRoom = false) }
@@ -356,7 +345,6 @@ private fun KesifAdasiRoot(
                 onToggleMic = viewModel::toggleMicMute,
                 onToggleVoice = viewModel::toggleVoiceEnabled,
                 onRequestMicPermission = { onRequestMicPermission(false) },
-                onShareInvite = { onShareInvite(state.roomCode) },
                 onToggleReady = viewModel::toggleReady,
                 onStartGame = viewModel::startGame,
                 onLeave = { viewModel.finishAndReturnToMenu(deleteRoom = false) }
@@ -377,7 +365,6 @@ private fun KesifAdasiRoot(
                 onToggleMic = viewModel::toggleMicMute,
                 onToggleVoice = viewModel::toggleVoiceEnabled,
                 onRequestMicPermission = { onRequestMicPermission(false) },
-                onShareInvite = { onShareInvite(state.roomCode) },
                 onJoystickMove = { x, y -> viewModel.gameInput.setJoystick(x, y) },
                 onCameraDrag = { dx -> viewModel.gameInput.addCameraDrag(dx) },
                 onActionPressed = { viewModel.gameInput.triggerAction() },
@@ -388,7 +375,14 @@ private fun KesifAdasiRoot(
                 onOpenGuide = { viewModel.toggleGuideModal(true) },
                 onLeaveGame = { viewModel.finishAndReturnToMenu(deleteRoom = false) },
                 onPlayAgain = viewModel::replayFromVictory,
-                onCompleteAndExit = { viewModel.finishAndReturnToMenu(deleteRoom = true) }
+                onNextBossWave = viewModel::spawnNextBossWave,
+                onCompleteAndExit = { viewModel.finishAndReturnToMenu(deleteRoom = true) },
+                onToggleDebug = viewModel::toggleDebugOverlay,
+                onCopyDebugReport = {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cb?.setPrimaryClip(ClipData.newPlainText("Keşif Adası Debug", viewModel.buildDebugReport()))
+                },
+                onClearDebugLogs = viewModel::clearDebugLogs
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.example.network
 
+import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
@@ -11,6 +12,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
@@ -115,24 +117,24 @@ class FirebaseRoomService(
         avatarId: Int
     ): Result<String> = runCatching {
         val code = roomCode.trim()
-        require(code.matches(Regex("^[0-9]{3}$"))) { "Lütfen 3 haneli sayısal oda kodu gir." }
+        require(code.isNotEmpty()) { "Geçersiz oda." }
 
         val uid = ensureSignedIn().getOrThrow()
         val snapshot = roomRef(code).get().await()
-        if (!snapshot.exists()) error("Bu oda kodu bulunamadı.")
+        if (!snapshot.exists()) error("Bu oda kapanmış olabilir. Listeyi yenileyin.")
 
         val meta = parseMeta(snapshot.child("meta"))
         val existingPlayers = snapshot.child("players").childrenCount.toInt()
         val alreadyIn = snapshot.child("players").child(uid).exists()
 
-        if (!alreadyIn && meta.status == RoomStatus.LOBBY && meta.expiresAt > 0L && System.currentTimeMillis() > meta.expiresAt) {
-            error("Bu oda kodunun 3 dakikalık süresi dolmuş.")
+        if (!alreadyIn && meta.expiresAt > 0L && System.currentTimeMillis() > meta.expiresAt) {
+            error("Bu oda artık aktif değil.")
         }
         if (!alreadyIn && existingPlayers >= 4) {
             error("Bu oda dolu (en fazla 4 oyuncu).")
         }
-        if (!alreadyIn && meta.status != RoomStatus.LOBBY) {
-            error("Oyun zaten başlamış.")
+        if (!alreadyIn && meta.status == RoomStatus.COMPLETED) {
+            error("Bu odadaki macera tamamlanmış.")
         }
 
         val now = System.currentTimeMillis()
@@ -164,6 +166,63 @@ class FirebaseRoomService(
         lastSentState = selfPlayer
         lastSentTimeMs = now
         code
+    }
+
+    override fun observeOpenRooms(): Flow<OpenRoomsResult> = callbackFlow {
+        val roomsRef = database.getReference("rooms")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val now = System.currentTimeMillis()
+                val list = mutableListOf<OpenRoomInfo>()
+                snapshot.children.forEach { roomSnap ->
+                    val roomId = roomSnap.key ?: return@forEach
+                    val meta = parseMeta(roomSnap.child("meta"))
+                    if (meta.status == RoomStatus.COMPLETED) return@forEach
+                    if (meta.expiresAt > 0L && now > meta.expiresAt) return@forEach
+                    if (meta.updatedAt > 0L && now - meta.updatedAt > RoleDistributor.CODE_TTL_MS) return@forEach
+
+                    val playersSnap = roomSnap.child("players")
+                    val playerCount = playersSnap.childrenCount.toInt()
+                    if (playerCount <= 0) return@forEach
+
+                    val hostSnap = playersSnap.child(meta.hostUid)
+                    val hostPlayer = if (hostSnap.exists()) parsePlayer(hostSnap) else null
+                    val hostName = hostPlayer?.name?.takeIf { it.isNotBlank() } ?: "Kaşif"
+                    val hostAvatar = hostPlayer?.avatar ?: 0
+                    list.add(
+                        OpenRoomInfo(
+                            roomId = roomId,
+                            roomName = "$hostName'in Adası",
+                            hostUid = meta.hostUid,
+                            hostName = hostName,
+                            hostAvatar = hostAvatar,
+                            playerCount = playerCount.coerceIn(1, 4),
+                            maxPlayers = 4,
+                            status = meta.status,
+                            updatedAt = meta.updatedAt
+                        )
+                    )
+                }
+                val sorted = list.sortedWith(
+                    compareBy<OpenRoomInfo> { if (it.status == RoomStatus.LOBBY) 0 else 1 }
+                        .thenByDescending { it.updatedAt }
+                )
+                trySend(OpenRoomsResult.Success(sorted))
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("KesifRTDB", "observeOpenRooms cancelled: ${error.message}")
+                DebugLogBuffer.log("RTDB", "açık odalar iptal: ${error.message}")
+                val msg = if (error.code == DatabaseError.PERMISSION_DENIED) {
+                    "Açık odalar listesi için Firebase Realtime Database kurallarında rooms/.read iznini 'auth != null' yapın."
+                } else {
+                    "Açık odalar yüklenemedi: ${error.message}"
+                }
+                trySend(OpenRoomsResult.Error(msg))
+            }
+        }
+        roomsRef.addValueEventListener(listener)
+        awaitClose { roomsRef.removeEventListener(listener) }
     }
 
     override fun observeRoom(roomCode: String): Flow<RoomSnapshot?> = callbackFlow {
@@ -199,6 +258,7 @@ class FirebaseRoomService(
 
             override fun onCancelled(error: DatabaseError) {
                 Log.w("KesifRTDB", "observeRoom cancelled: ${error.message}")
+                DebugLogBuffer.log("RTDB", "observe iptal: ${error.message}")
                 trySend(null)
             }
         }
@@ -220,8 +280,8 @@ class FirebaseRoomService(
             val uid = currentUid ?: error("Oturum açık değil.")
             if (currentSnapshot.meta.hostUid != uid) error("Oyunu sadece oda sahibi başlatabilir.")
             val orderedUids = currentSnapshot.players.keys.sorted()
-            if (orderedUids.size < 2) {
-                error("Başlamak için en az 2 oyuncu gerekli.")
+            if (orderedUids.isEmpty()) {
+                error("Odada oyuncu yok.")
             }
             val roleMasks = RoleDistributor.assignRoleMasks(orderedUids)
             val now = System.currentTimeMillis()
@@ -236,7 +296,12 @@ class FirebaseRoomService(
                 plateB = false,
                 plateLockUntil = 0L,
                 activeHintId = 1,
-                updatedAt = now
+                updatedAt = now,
+                bossHp = 0,
+                bossMaxHp = 0,
+                bossWave = 0,
+                bossX = 0f,
+                bossZ = -4.5f
             )
             // Update own roleMask immediately; other players pick up deterministic assignment
             // via host meta update + ordered player list inside KesifAdasiGame.
@@ -315,7 +380,7 @@ class FirebaseRoomService(
         val uid = currentUid ?: error("Oturum açık değil.")
         val actionMap = mapOf(
             "kind" to kind.wire,
-            "target" to target.coerceIn(0, 10),
+            "target" to target.coerceIn(0, 250),
             "ts" to System.currentTimeMillis()
         )
         roomRef(roomCode).child("actions").child(uid).setValue(actionMap).await()
@@ -370,6 +435,25 @@ class FirebaseRoomService(
         lastSentState = null
     }
 
+    override suspend fun measurePingMs(roomCode: String): Long? {
+        if (roomCode.isBlank()) return null
+        val start = SystemClock.elapsedRealtime()
+        return try {
+            val res = withTimeoutOrNull(4000L) {
+                roomRef(roomCode).child("meta").child("updatedAt").get().await()
+            }
+            if (res == null) {
+                DebugLogBuffer.log("PING", "zaman aşımı (>4000ms)")
+                null
+            } else {
+                (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
+            }
+        } catch (t: Throwable) {
+            DebugLogBuffer.log("PING", t.message ?: "bağlantı hatası")
+            null
+        }
+    }
+
     private fun playerToMap(p: PlayerNetState): Map<String, Any> = mapOf(
         "uid" to p.uid,
         "name" to RoleDistributor.sanitizeNickname(p.name),
@@ -401,7 +485,12 @@ class FirebaseRoomService(
         "plateLockUntil" to m.plateLockUntil,
         "activeHintId" to m.activeHintId.coerceIn(0, 20),
         "updatedAt" to m.updatedAt,
-        "expiresAt" to m.expiresAt
+        "expiresAt" to m.expiresAt,
+        "bossHp" to m.bossHp.coerceIn(0, 10000),
+        "bossMaxHp" to m.bossMaxHp.coerceIn(0, 10000),
+        "bossWave" to m.bossWave.coerceIn(0, 99),
+        "bossX" to round2(m.bossX.coerceIn(-20f, 20f)),
+        "bossZ" to round2(m.bossZ.coerceIn(-20f, 20f))
     )
 
     private fun parseMeta(snap: DataSnapshot): RoomMeta = RoomMeta(
@@ -418,7 +507,12 @@ class FirebaseRoomService(
         plateLockUntil = snap.child("plateLockUntil").getValue(Long::class.java) ?: 0L,
         activeHintId = (snap.child("activeHintId").getValue(Long::class.java) ?: 0L).toInt(),
         updatedAt = snap.child("updatedAt").getValue(Long::class.java) ?: 0L,
-        expiresAt = snap.child("expiresAt").getValue(Long::class.java) ?: 0L
+        expiresAt = snap.child("expiresAt").getValue(Long::class.java) ?: 0L,
+        bossHp = (snap.child("bossHp").getValue(Long::class.java) ?: 0L).toInt(),
+        bossMaxHp = (snap.child("bossMaxHp").getValue(Long::class.java) ?: 0L).toInt(),
+        bossWave = (snap.child("bossWave").getValue(Long::class.java) ?: 0L).toInt(),
+        bossX = readFloat(snap, "bossX"),
+        bossZ = if (snap.child("bossZ").exists()) readFloat(snap, "bossZ") else -4.5f
     )
 
     private fun parsePlayer(snap: DataSnapshot): PlayerNetState = PlayerNetState(

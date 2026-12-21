@@ -2,17 +2,72 @@ package com.example.world
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.g3d.Model
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
+import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
+import com.badlogic.gdx.graphics.g3d.model.Node
+import com.example.network.AvatarStyle
+import com.example.network.DebugLogBuffer
 import net.mgsx.gltf.loaders.glb.GLBLoader
+import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
 import net.mgsx.gltf.scene3d.scene.SceneAsset
 
+data class LoadedCharacterModel(
+    val model: Model,
+    val isGltf: Boolean
+)
+
 /**
- * Uses gdx-gltf (GLBLoader) to load optional CC0 Kenney 3D models dropped into
- * app/src/main/assets/models/ (character.glb, tree_pine.glb, crystal.glb, bridge.glb, creature.glb).
- * Safely falls back to LowPolyModelFactory if any .glb asset is missing.
+ * Loads genuine CC0 KayKit Adventurers animated GLB character models (and optional environment GLBs)
+ * from app/src/main/assets/models/ using gdx-gltf.
+ *
+ * Adapts glTF PBR baseColor textures to libGDX DefaultShader Diffuse attributes so characters render
+ * vividly with zero extra PBR shader cost, and trims duplicate hand-slot weapon meshes so each hero
+ * wields a clean signature loadout.
  */
 class KenneyAssetLoader(private val fallback: LowPolyModelFactory) {
 
     private val loadedSceneAssets = mutableListOf<SceneAsset>()
+    private val characterCache = mutableMapOf<Int, LoadedCharacterModel>()
+
+    fun loadCharacterOrFallback(style: AvatarStyle): LoadedCharacterModel {
+        characterCache[style.id]?.let { return it }
+
+        val gltfModel = tryLoadGlb(style.modelFile)
+        val loaded = if (gltfModel != null) {
+            adaptPbrMaterialsForDefaultShader(gltfModel)
+            pruneHandSlotProps(gltfModel, "handslot.l", style.keepLeftItems)
+            pruneHandSlotProps(gltfModel, "handslot.r", style.keepRightItems)
+            DebugLogBuffer.log("GFX", "3B Kahraman yüklendi: ${style.labelTr} (${style.modelFile}, anim=${gltfModel.animations.size})")
+            LoadedCharacterModel(gltfModel, isGltf = true)
+        } else {
+            DebugLogBuffer.log("GFX", "GLB yok, fallback kullanıldı: ${style.modelFile}")
+            LoadedCharacterModel(
+                fallback.createCharacter(style.bodyColorHex, style.hatColorHex),
+                isGltf = false
+            )
+        }
+        characterCache[style.id] = loaded
+        return loaded
+    }
+
+    private var bossCache: LoadedCharacterModel? = null
+
+    fun loadBossOrFallback(): LoadedCharacterModel {
+        bossCache?.let { return it }
+        val gltfModel = tryLoadGlb("models/Skeleton_Warrior.glb")
+        val loaded = if (gltfModel != null) {
+            adaptPbrMaterialsForDefaultShader(gltfModel)
+            DebugLogBuffer.log("GFX", "Boss yüklendi: Skeleton_Warrior.glb (anim=${gltfModel.animations.size})")
+            LoadedCharacterModel(gltfModel, isGltf = true)
+        } else {
+            DebugLogBuffer.log("GFX", "Boss fallback kullanıldı")
+            LoadedCharacterModel(fallback.createCreature(false), isGltf = false)
+        }
+        bossCache = loaded
+        return loaded
+    }
 
     fun loadTreeOrFallback(): Model =
         tryLoadGlb("models/tree_pine.glb") ?: fallback.createPineTree()
@@ -31,6 +86,47 @@ class KenneyAssetLoader(private val fallback: LowPolyModelFactory) {
             tryLoadGlb("models/creature.glb") ?: fallback.createCreature(false)
         }
 
+    private fun adaptPbrMaterialsForDefaultShader(model: Model) {
+        model.materials.forEach { mat ->
+            val baseTex = mat.get(PBRTextureAttribute.BaseColorTexture) as? PBRTextureAttribute
+            if (baseTex != null && !mat.has(TextureAttribute.Diffuse)) {
+                mat.set(TextureAttribute(TextureAttribute.Diffuse, baseTex.textureDescription))
+            }
+            val baseColor = mat.get(PBRColorAttribute.BaseColorFactor) as? PBRColorAttribute
+            if (baseColor != null && !mat.has(ColorAttribute.Diffuse)) {
+                mat.set(ColorAttribute.createDiffuse(baseColor.color))
+            } else if (!mat.has(ColorAttribute.Diffuse)) {
+                mat.set(ColorAttribute.createDiffuse(1f, 1f, 1f, 1f))
+            }
+            if (!mat.has(ColorAttribute.Specular)) {
+                mat.set(ColorAttribute.createSpecular(0.24f, 0.24f, 0.24f, 1f))
+            }
+            if (!mat.has(FloatAttribute.Shininess)) {
+                mat.set(FloatAttribute.createShininess(18f))
+            }
+        }
+    }
+
+    /**
+     * KayKit characters pack every weapon/shield variant under handslot.l / handslot.r.
+     * Keep only the hero's signature items by clearing parts on unused child nodes.
+     */
+    private fun pruneHandSlotProps(model: Model, slotName: String, keepNames: Set<String>) {
+        val slotNode = model.getNode(slotName, true) ?: return
+        for (child in slotNode.children) {
+            if (!keepNames.contains(child.id)) {
+                clearPartsRecursive(child)
+            }
+        }
+    }
+
+    private fun clearPartsRecursive(node: Node) {
+        node.parts.clear()
+        for (child in node.children) {
+            clearPartsRecursive(child)
+        }
+    }
+
     private fun tryLoadGlb(internalPath: String): Model? {
         return try {
             val handle = Gdx.files.internal(internalPath)
@@ -40,11 +136,18 @@ class KenneyAssetLoader(private val fallback: LowPolyModelFactory) {
             asset.scene?.model
         } catch (t: Throwable) {
             Gdx.app.log("KenneyLoader", "Using procedural fallback for $internalPath (${t.message})")
+            DebugLogBuffer.log("GFX", "GLB yükleme hatası ($internalPath): ${t.message}")
             null
         }
     }
 
     fun dispose() {
+        characterCache.values
+            .filter { !it.isGltf }
+            .forEach { runCatching { it.model.dispose() } }
+        characterCache.clear()
+        bossCache?.takeIf { !it.isGltf }?.let { runCatching { it.model.dispose() } }
+        bossCache = null
         loadedSceneAssets.forEach { runCatching { it.dispose() } }
         loadedSceneAssets.clear()
     }

@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,30 +73,38 @@ fun VirtualJoystick(
     modifier: Modifier = Modifier
 ) {
     val cdText = stringResource(id = R.string.cd_joystick)
+    val currentOnMove by rememberUpdatedState(onMove)
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var isPressed by remember { mutableStateOf(false) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(132.dp)
+            .size(176.dp)
             .semantics { contentDescription = cdText }
             .testTag("virtual_joystick")
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        val down = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: continue
+                        val downEvent = awaitPointerEvent()
+                        val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                            ?: continue
                         val pointerId = down.id
                         val center = Offset(size.width / 2f, size.height / 2f)
-                        val maxRadiusPx = (minOf(size.width, size.height).toFloat() * 0.34f).coerceAtLeast(32f)
+                        val maxRadiusPx = (minOf(size.width, size.height).toFloat() * 0.28f).coerceAtLeast(36f)
 
                         fun updateFromPos(pos: Offset) {
                             val raw = pos - center
                             val dist = hypot(raw.x, raw.y)
                             val clamped = if (dist > maxRadiusPx) raw * (maxRadiusPx / dist) else raw
                             knobOffset = clamped
-                            onMove(clamped.x / maxRadiusPx, clamped.y / maxRadiusPx)
+                            currentOnMove(
+                                (clamped.x / maxRadiusPx).coerceIn(-1f, 1f),
+                                (clamped.y / maxRadiusPx).coerceIn(-1f, 1f)
+                            )
                         }
 
+                        isPressed = true
                         down.consume()
                         updateFromPos(down.position)
 
@@ -103,8 +112,9 @@ fun VirtualJoystick(
                             val event = awaitPointerEvent()
                             val tracked = event.changes.firstOrNull { it.id == pointerId }
                             if (tracked == null || !tracked.pressed) {
+                                isPressed = false
                                 knobOffset = Offset.Zero
-                                onMove(0f, 0f)
+                                currentOnMove(0f, 0f)
                                 break
                             }
                             tracked.consume()
@@ -114,19 +124,19 @@ fun VirtualJoystick(
                 }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.size(126.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension / 2f - 4f
             drawCircle(
-                color = Color(0x7A12344D),
+                color = if (isPressed) Color(0x9A12344D) else Color(0x7412344D),
                 radius = baseRadius,
                 center = center
             )
             drawCircle(
-                color = Color(0xCCFFFDF6),
+                color = if (isPressed) SunAmber else Color(0xCCFFFDF6),
                 radius = baseRadius,
                 center = center,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f)
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isPressed) 7f else 5f)
             )
             val thumbCenter = center + knobOffset
             drawCircle(
@@ -301,7 +311,7 @@ fun RolesGuideDialog(
                 }
 
                 Text(
-                    text = "Hedef: Adadaki 4 kristali birlikte yakmak! Kaybetmek yok, takılınca ipucu çıkar.",
+                    text = "Hedef: Adadaki 4 kristali yakıp İskelet Lordu'nu ortaya çıkarın! Onu yenince tüm takım Silah, Zırh ve Can seviyesi kazanır.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = DeepLagoonInk
                 )
@@ -348,7 +358,7 @@ fun RolesGuideDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "🟡 Güneş Kapısı: İki oyuncu aynı anda sarı düğmelere basınca açılır (2 kişiyle de çözülür!).",
+                        text = "💀 Boss Savaşı: Şövalye (Kalkan), Barbar (Ağır Hasar), Büyücü (Uzak Büyü & Şifa), Haydut (Kritik), Kolcu (Uzak Nişan).",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                         color = DeepLagoonInk,
                         modifier = Modifier.padding(12.dp)
@@ -362,8 +372,11 @@ fun RolesGuideDialog(
 @Composable
 fun CelebrationOverlay(
     onPlayAgain: () -> Unit,
+    onNextBossWave: () -> Unit,
     onBackToMenu: () -> Unit,
-    isHost: Boolean
+    isHost: Boolean,
+    lastLoot: com.example.network.LootSummary? = null,
+    nextWave: Int = 2
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -381,27 +394,54 @@ fun CelebrationOverlay(
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(text = "🎉✨🌟💎", fontSize = 42.sp)
+                Text(text = if (lastLoot != null) "💀🏆⚔️" else "🎉✨🌟💎", fontSize = 40.sp)
                 Text(
-                    text = "Harikasınız!",
+                    text = if (lastLoot != null) "Canavar Yenildi!" else "Harikasınız!",
                     style = MaterialTheme.typography.displaySmall,
                     color = DeepLagoonInk,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Adadaki 4 kristalin tamamını birlikte yaktınız! Keşif Adası yeniden ışıl ışıl!",
+                    text = if (lastLoot != null) {
+                        "İskelet Lordu (Lv.${lastLoot.bossWaveCleared}) mağlup oldu! Kalıcı ganimetlerin kaydedildi:"
+                    } else {
+                        "Adadaki 4 kristalin tamamını birlikte yaktınız! Keşif Adası yeniden ışıl ışıl!"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color(0xFF355070),
                     textAlign = TextAlign.Center
                 )
 
+                if (lastLoot != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    ) {
+                        LootStatBadge(
+                            emoji = "⚔️",
+                            label = "Silah Lv.${lastLoot.newGear.weaponLv}",
+                            accent = CoralBerry
+                        )
+                        LootStatBadge(
+                            emoji = "🛡️",
+                            label = "Zırh Lv.${lastLoot.newGear.armorLv}",
+                            accent = LagoonBlue
+                        )
+                        LootStatBadge(
+                            emoji = "❤️",
+                            label = "Can Lv.${lastLoot.newGear.vitalityLv}",
+                            accent = MeadowGreen
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(4.dp))
 
                 if (isHost) {
                     Button(
-                        onClick = onPlayAgain,
+                        onClick = if (lastLoot != null) onNextBossWave else onPlayAgain,
                         shape = RoundedCornerShape(22.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
                         modifier = Modifier
@@ -410,11 +450,22 @@ fun CelebrationOverlay(
                             .testTag("play_again_button")
                     ) {
                         Text(
-                            text = stringResource(id = R.string.btn_play_again),
+                            text = if (lastLoot != null) {
+                                "⚔️ Sonraki Canavar (Lv.$nextWave)"
+                            } else {
+                                stringResource(id = R.string.btn_play_again)
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             color = CloudCream
                         )
                     }
+                } else if (lastLoot != null) {
+                    Text(
+                        text = "Oda kurucusu sonraki canavarı başlatabilir...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF355070),
+                        textAlign = TextAlign.Center
+                    )
                 }
 
                 Button(
@@ -433,6 +484,31 @@ fun CelebrationOverlay(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LootStatBadge(
+    emoji: String,
+    label: String,
+    accent: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.5.dp, accent.copy(alpha = 0.65f))
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(text = emoji, fontSize = 20.sp)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                color = DeepLagoonInk
+            )
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.example.game
 
+import com.example.network.HeroGear
+import com.example.network.LootSummary
 import com.example.network.PresetEmote
 import com.example.network.Role
 import com.example.network.RoomMeta
@@ -15,8 +17,13 @@ class GameInputState {
     @Volatile var joyX: Float = 0f
     @Volatile var joyY: Float = 0f
     @Volatile var cameraYawOffset: Float = 0f
+    @Volatile var heroGear: HeroGear = HeroGear()
+    @Volatile var previewAvatarId: Int = 0
+    @Volatile var showHeroPreview: Boolean = true
 
     private val actionPressed = AtomicBoolean(false)
+    private val nextBossWavePressed = AtomicBoolean(false)
+    private val previewActionPressed = AtomicBoolean(false)
     private val selectedRoleRef = AtomicReference<Role?>(null)
     private val latestSnapshotRef = AtomicReference<RoomSnapshot?>(null)
 
@@ -34,6 +41,18 @@ class GameInputState {
     }
 
     fun consumeAction(): Boolean = actionPressed.getAndSet(false)
+
+    fun triggerNextBossWave() {
+        nextBossWavePressed.set(true)
+    }
+
+    fun consumeNextBossWave(): Boolean = nextBossWavePressed.getAndSet(false)
+
+    fun triggerPreviewAction() {
+        previewActionPressed.set(true)
+    }
+
+    fun consumePreviewAction(): Boolean = previewActionPressed.getAndSet(false)
 
     fun setSelectedRole(role: Role) {
         selectedRoleRef.set(role)
@@ -68,7 +87,7 @@ data class GameHudSnapshot(
     val selfRoles: List<Role> = listOf(Role.EXPLORER),
     val activeRole: Role = Role.EXPLORER,
     val interactPrompt: InteractPrompt? = null,
-    val hintMessageTr: String = "Adadaki 4 kristali birlikte yakalım!",
+    val hintMessageTr: String = "4 kristali yak → İskelet Lordu'nu yen → Silah & Zırh kazan!",
     val showHintCard: Boolean = true,
     val isCompleted: Boolean = false,
     val floatingBubbles: List<FloatingBubble> = emptyList(),
@@ -77,5 +96,31 @@ data class GameHudSnapshot(
     val guideAngleDeg: Float? = null,
     val guideTargetEmoji: String = "✨",
     val guideColorHex: Long = 0xFFFFCA3A,
-    val guideDistance: Float = 0f
+    val guideDistance: Float = 0f,
+    // Shared Raid Boss & Hero RPG Combat Telemetry
+    val bossActive: Boolean = false,
+    val bossHp: Int = 0,
+    val bossMaxHp: Int = 0,
+    val bossWave: Int = 0,
+    val heroHp: Int = 100,
+    val heroMaxHp: Int = 100,
+    val heroGear: HeroGear = HeroGear(),
+    val heroClassLabelTr: String = "Şövalye",
+    val heroShieldActive: Boolean = false,
+    val combatToastTr: String? = null,
+    val lastLoot: LootSummary? = null,
+    // Real-time debug telemetry
+    val fps: Int = 0,
+    val frameMs: Float = 0f,
+    val posX: Float = 0f,
+    val posZ: Float = 0f,
+    val yaw: Float = 0f,
+    val joyX: Float = 0f,
+    val joyY: Float = 0f,
+    val camYaw: Float = 0f,
+    val walkable: Boolean = true,
+    val modelCacheActive: Boolean = false,
+    val isHost: Boolean = false,
+    val playerCount: Int = 1,
+    val lastEngineError: String? = null
 )

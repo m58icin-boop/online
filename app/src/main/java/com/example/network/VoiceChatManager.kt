@@ -313,12 +313,15 @@ class VoiceChatManager(private val context: Context) {
                     .setEnableInternalTracer(false)
                     .createInitializationOptions()
             )
+            val hwAec = runCatching { JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported() }.getOrDefault(false)
+            val hwNs = runCatching { JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported() }.getOrDefault(false)
             val adm = runCatching {
                 JavaAudioDeviceModule.builder(appContext)
-                    .setUseHardwareAcousticEchoCanceler(true)
-                    .setUseHardwareNoiseSuppressor(true)
+                    .setUseHardwareAcousticEchoCanceler(hwAec)
+                    .setUseHardwareNoiseSuppressor(hwNs)
                     .createAudioDeviceModule()
             }.getOrNull()
+            DebugLogBuffer.log("RTC", "ADM hazır (hwAec=$hwAec, hwNs=$hwNs)")
             audioDeviceModule = adm
 
             val fb = PeerConnectionFactory.builder()

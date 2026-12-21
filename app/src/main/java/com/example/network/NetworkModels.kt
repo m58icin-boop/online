@@ -74,28 +74,144 @@ enum class Role(
 data class AvatarStyle(
     val id: Int,
     val labelTr: String,
+    val roleLabelTr: String,
+    val skillNameTr: String,
     val emoji: String,
     val bodyColorHex: Long,
-    val hatColorHex: Long
+    val hatColorHex: Long,
+    val modelFile: String,
+    val keepLeftItems: Set<String> = emptySet(),
+    val keepRightItems: Set<String> = emptySet(),
+    val baseHp: Int = 100,
+    val baseArmor: Int = 6,
+    val baseAttack: Int = 20,
+    val attackRange: Float = 5.2f,
+    val attackCooldownSec: Float = 0.75f,
+    val critChance: Float = 0.12f,
+    val healOnAttack: Int = 0,
+    val damageMitigation: Float = 0f
 ) {
     val bodyColor: Color get() = Color(bodyColorHex)
     val hatColor: Color get() = Color(hatColorHex)
 
     companion object {
         val ALL = listOf(
-            AvatarStyle(0, "Deniz", "🐬", 0xFF19A7CE, 0xFFFFD166),
-            AvatarStyle(1, "Çam", "🦊", 0xFFFF7F50, 0xFF2ECC71),
-            AvatarStyle(2, "Güneş", "🦁", 0xFFFFB703, 0xFFFB8500),
-            AvatarStyle(3, "Yıldız", "🦉", 0xFF8E5CF6, 0xFFFFD166),
-            AvatarStyle(4, "Mercan", "🐰", 0xFFFF6B6B, 0xFFFFF3E2),
-            AvatarStyle(5, "Yaprak", "🐸", 0xFF2ECC71, 0xFF145A32),
-            AvatarStyle(6, "Bulut", "🐼", 0xFF4EA8DE, 0xFF2B2D42),
-            AvatarStyle(7, "Böğürtlen", "🐧", 0xFFEC4899, 0xFF6D28D9)
+            AvatarStyle(
+                id = 0,
+                labelTr = "Şövalye",
+                roleLabelTr = "Tank & Kalkan",
+                skillNameTr = "Kalkan Vuruşu",
+                emoji = "⚔️",
+                bodyColorHex = 0xFF3B82F6,
+                hatColorHex = 0xFFE2E8F0,
+                modelFile = "models/Knight.glb",
+                keepLeftItems = setOf("Round_Shield"),
+                keepRightItems = setOf("1H_Sword"),
+                baseHp = 145,
+                baseArmor = 12,
+                baseAttack = 20,
+                attackRange = 5.2f,
+                attackCooldownSec = 0.75f,
+                critChance = 0.10f,
+                damageMitigation = 0.42f
+            ),
+            AvatarStyle(
+                id = 1,
+                labelTr = "Barbar",
+                roleLabelTr = "Ağır Hasar",
+                skillNameTr = "Balta Biçme",
+                emoji = "🪓",
+                bodyColorHex = 0xFFEF4444,
+                hatColorHex = 0xFFB45309,
+                modelFile = "models/Barbarian.glb",
+                keepLeftItems = setOf("Barbarian_Round_Shield"),
+                keepRightItems = setOf("1H_Axe"),
+                baseHp = 125,
+                baseArmor = 8,
+                baseAttack = 34,
+                attackRange = 5.5f,
+                attackCooldownSec = 0.90f,
+                critChance = 0.16f
+            ),
+            AvatarStyle(
+                id = 2,
+                labelTr = "Büyücü",
+                roleLabelTr = "Büyü & Şifa",
+                skillNameTr = "Büyü & Şifa",
+                emoji = "🪄",
+                bodyColorHex = 0xFF8B5CF6,
+                hatColorHex = 0xFFF59E0B,
+                modelFile = "models/Mage.glb",
+                keepLeftItems = setOf("Spellbook_open"),
+                keepRightItems = setOf("2H_Staff"),
+                baseHp = 100,
+                baseArmor = 5,
+                baseAttack = 24,
+                attackRange = 12.0f,
+                attackCooldownSec = 0.85f,
+                critChance = 0.12f,
+                healOnAttack = 18
+            ),
+            AvatarStyle(
+                id = 3,
+                labelTr = "Haydut",
+                roleLabelTr = "Kritik Hız",
+                skillNameTr = "Kritik Hançer",
+                emoji = "🗡️",
+                bodyColorHex = 0xFF10B981,
+                hatColorHex = 0xFF334155,
+                modelFile = "models/Rogue.glb",
+                keepLeftItems = setOf("Knife_Offhand"),
+                keepRightItems = setOf("Knife"),
+                baseHp = 108,
+                baseArmor = 6,
+                baseAttack = 24,
+                attackRange = 5.0f,
+                attackCooldownSec = 0.55f,
+                critChance = 0.36f
+            ),
+            AvatarStyle(
+                id = 4,
+                labelTr = "Kolcu",
+                roleLabelTr = "Uzak Nişancı",
+                skillNameTr = "Arbalet Atışı",
+                emoji = "🏹",
+                bodyColorHex = 0xFFF59E0B,
+                hatColorHex = 0xFF1E293B,
+                modelFile = "models/Rogue_Hooded.glb",
+                keepLeftItems = emptySet(),
+                keepRightItems = setOf("1H_Crossbow"),
+                baseHp = 104,
+                baseArmor = 6,
+                baseAttack = 28,
+                attackRange = 13.0f,
+                attackCooldownSec = 0.72f,
+                critChance = 0.22f
+            )
         )
 
-        fun byId(id: Int): AvatarStyle = ALL.getOrElse(id.coerceIn(0, ALL.lastIndex)) { ALL.first() }
+        fun byId(id: Int): AvatarStyle =
+            ALL.firstOrNull { it.id == id } ?: ALL[((id % ALL.size) + ALL.size) % ALL.size]
     }
 }
+
+data class HeroGear(
+    val weaponLv: Int = 1,
+    val armorLv: Int = 1,
+    val vitalityLv: Int = 1
+) {
+    fun totalAttack(style: AvatarStyle): Int = style.baseAttack + (weaponLv - 1) * 6
+    fun totalArmor(style: AvatarStyle): Int = style.baseArmor + (armorLv - 1) * 3
+    fun totalMaxHp(style: AvatarStyle): Int = style.baseHp + (vitalityLv - 1) * 25
+}
+
+data class LootSummary(
+    val bossWaveCleared: Int,
+    val weaponBonus: Int = 1,
+    val armorBonus: Int = 1,
+    val vitalityBonus: Int = 1,
+    val newGear: HeroGear = HeroGear()
+)
 
 data class PresetEmote(
     val id: Int,
@@ -127,7 +243,8 @@ enum class ActionKind(val wire: String) {
     CALM("calm"),
     PUZZLE("puzzle"),
     CRYSTAL("crystal"),
-    PLATE("plate");
+    PLATE("plate"),
+    ATTACK("attack");
 
     companion object {
         fun fromWire(value: String?): ActionKind? = entries.firstOrNull { it.wire == value }
@@ -148,10 +265,17 @@ data class RoomMeta(
     val plateLockUntil: Long = 0L,
     val activeHintId: Int = 0,
     val updatedAt: Long = 0L,
-    val expiresAt: Long = 0L
+    val expiresAt: Long = 0L,
+    val bossHp: Int = 0,
+    val bossMaxHp: Int = 0,
+    val bossWave: Int = 0,
+    val bossX: Float = 0f,
+    val bossZ: Float = -4.5f
 ) {
     val litCrystalCount: Int get() = Integer.bitCount(crystalMask and 0b1111)
     val isAllCrystalsLit: Boolean get() = (crystalMask and 0b1111) == 0b1111
+    val isBossActive: Boolean get() = isAllCrystalsLit && bossHp > 0
+    val isBossDefeated: Boolean get() = isAllCrystalsLit && bossWave > 0 && bossHp <= 0
 }
 
 data class PlayerNetState(
@@ -187,6 +311,23 @@ data class RoomSnapshot(
     val actions: Map<String, PlayerAction> = emptyMap()
 )
 
+data class OpenRoomInfo(
+    val roomId: String,
+    val roomName: String,
+    val hostUid: String,
+    val hostName: String,
+    val hostAvatar: Int,
+    val playerCount: Int,
+    val maxPlayers: Int = 4,
+    val status: RoomStatus = RoomStatus.LOBBY,
+    val updatedAt: Long = 0L
+)
+
+sealed class OpenRoomsResult {
+    data class Success(val rooms: List<OpenRoomInfo>) : OpenRoomsResult()
+    data class Error(val messageTr: String) : OpenRoomsResult()
+}
+
 object RoleDistributor {
     const val ALL_ROLES_MASK = 0b1111 // EXPLORER | BUILDER | HEALER | SAGE
 
@@ -200,7 +341,7 @@ object RoleDistributor {
     }
 
     const val ROOM_CODE_LENGTH = 3
-    const val CODE_TTL_MS = 3L * 60L * 1000L // 3 minutes
+    const val CODE_TTL_MS = 2L * 60L * 60L * 1000L // 2 hours for open public rooms
 
     fun generateRoomCode(): String {
         val number = (100..999).random()

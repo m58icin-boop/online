@@ -8,6 +8,10 @@ import com.example.game.GameHudSnapshot
 import com.example.game.GameInputState
 import com.example.network.GitHubReleaseInfo
 import com.example.network.GitHubUpdateManager
+import com.example.network.HeroGear
+import com.example.network.LootSummary
+import com.example.network.OpenRoomInfo
+import com.example.network.OpenRoomsResult
 import com.example.network.PresetEmote
 import com.example.network.Role
 import com.example.network.RoleDistributor
@@ -26,6 +30,7 @@ import kotlinx.coroutines.launch
 
 enum class AppScreen {
     MENU,
+    OPEN_ROOMS,
     LOBBY,
     PLAYING
 }
@@ -34,19 +39,23 @@ data class AppUiState(
     val screen: AppScreen = AppScreen.MENU,
     val nickname: String = "Gezgin",
     val avatarId: Int = 0,
-    val joinCodeInput: String = "",
+    val heroGear: HeroGear = HeroGear(),
     val roomCode: String = "",
     val selfUid: String = "",
     val isCloudBackend: Boolean = false,
     val backendNotice: String? = null,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
+    val openRooms: List<OpenRoomInfo> = emptyList(),
+    val openRoomsLoading: Boolean = false,
+    val openRoomsError: String? = null,
     val roomSnapshot: RoomSnapshot? = null,
     val hud: GameHudSnapshot = GameHudSnapshot(),
     val showQuickChat: Boolean = false,
     val showGuideModal: Boolean = false,
-    val showJoinDialog: Boolean = false,
-    val remainingCodeSeconds: Int = 180
+    val pingMs: Long? = null,
+    val showDebugOverlay: Boolean = false,
+    val debugLogs: List<String> = emptyList()
 )
 
 class AppViewModel @JvmOverloads constructor(
@@ -59,10 +68,17 @@ class AppViewModel @JvmOverloads constructor(
     val updater = GitHubUpdateManager(application)
     val gameInput = GameInputState()
 
+    private val initialGear = HeroGear(
+        weaponLv = prefs.getInt("weaponLv", 1).coerceAtLeast(1),
+        armorLv = prefs.getInt("armorLv", 1).coerceAtLeast(1),
+        vitalityLv = prefs.getInt("vitalityLv", 1).coerceAtLeast(1)
+    )
+
     private val _uiState = MutableStateFlow(
         AppUiState(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
-            avatarId = prefs.getInt("avatarId", 0).coerceIn(0, 7),
+            avatarId = prefs.getInt("avatarId", 0).coerceIn(0, 4),
+            heroGear = initialGear,
             isCloudBackend = repository.isCloudBackend,
             backendNotice = repository.backendNotice
         )
@@ -71,10 +87,13 @@ class AppViewModel @JvmOverloads constructor(
     val voiceState: StateFlow<com.example.network.VoiceChatUiState> = voiceChat.state
     val updateState: StateFlow<UpdateUiState> = updater.state
 
+    private var openRoomsJob: Job? = null
     private var observeJob: Job? = null
-    private var expiryJob: Job? = null
+    private var pingJob: Job? = null
 
     init {
+        gameInput.heroGear = initialGear
+        gameInput.previewAvatarId = _uiState.value.avatarId
         viewModelScope.launch {
             repository.ensureSignedIn().onSuccess { uid ->
                 _uiState.update { it.copy(selfUid = uid) }
@@ -96,13 +115,6 @@ class AppViewModel @JvmOverloads constructor(
 
     fun downloadUpdate(release: GitHubReleaseInfo) = updater.downloadAndInstall(release)
     fun retryInstallUpdate() = updater.retryInstallReadyApk()
-
-    fun applyInviteCode(code: String) {
-        val digits = code.filter { it.isDigit() }.take(RoleDistributor.ROOM_CODE_LENGTH)
-        if (digits.length == RoleDistributor.ROOM_CODE_LENGTH && _uiState.value.screen == AppScreen.MENU) {
-            _uiState.update { it.copy(joinCodeInput = digits, showJoinDialog = true, errorMessage = null) }
-        }
-    }
 
     fun onMicPermissionResult(granted: Boolean) {
         voiceChat.setPermissionGranted(granted)
@@ -130,18 +142,15 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun selectAvatar(id: Int) {
-        val safe = id.coerceIn(0, 7)
+        val safe = id.coerceIn(0, 4)
+        gameInput.previewAvatarId = safe
+        gameInput.triggerPreviewAction()
         _uiState.update { it.copy(avatarId = safe) }
         prefs.edit().putInt("avatarId", safe).apply()
     }
 
-    fun updateJoinCode(raw: String) {
-        val digitsOnly = raw.filter { it.isDigit() }.take(RoleDistributor.ROOM_CODE_LENGTH)
-        _uiState.update { it.copy(joinCodeInput = digitsOnly, errorMessage = null) }
-    }
-
-    fun toggleJoinDialog(show: Boolean) {
-        _uiState.update { it.copy(showJoinDialog = show, errorMessage = null) }
+    fun triggerHeroPreviewAction() {
+        gameInput.triggerPreviewAction()
     }
 
     fun toggleQuickChat(show: Boolean) {
@@ -156,6 +165,111 @@ class AppViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    fun openRoomsBrowser() {
+        val safeName = RoleDistributor.sanitizeNickname(_uiState.value.nickname)
+        prefs.edit().putString("nickname", safeName).apply()
+        _uiState.update {
+            it.copy(
+                nickname = safeName,
+                screen = AppScreen.OPEN_ROOMS,
+                errorMessage = null,
+                openRoomsError = null,
+                openRoomsLoading = true
+            )
+        }
+        startObservingOpenRooms()
+    }
+
+    fun closeRoomsBrowser() {
+        openRoomsJob?.cancel()
+        openRoomsJob = null
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.MENU,
+                errorMessage = null,
+                openRoomsError = null,
+                openRoomsLoading = false
+            )
+        }
+    }
+
+    fun refreshOpenRooms() {
+        _uiState.update { it.copy(openRoomsLoading = true, openRoomsError = null, errorMessage = null) }
+        startObservingOpenRooms()
+    }
+
+    private fun startObservingOpenRooms() {
+        openRoomsJob?.cancel()
+        openRoomsJob = viewModelScope.launch {
+            repository.ensureSignedIn().onSuccess { uid ->
+                _uiState.update { it.copy(selfUid = uid) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        openRoomsLoading = false,
+                        openRoomsError = "Giriş yapılamadı: ${err.message}"
+                    )
+                }
+                return@launch
+            }
+            repository.observeOpenRooms().collect { result ->
+                when (result) {
+                    is OpenRoomsResult.Success -> _uiState.update {
+                        it.copy(
+                            openRooms = result.rooms,
+                            openRoomsLoading = false,
+                            openRoomsError = null
+                        )
+                    }
+                    is OpenRoomsResult.Error -> _uiState.update {
+                        it.copy(
+                            openRoomsLoading = false,
+                            openRoomsError = result.messageTr
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleDebugOverlay() {
+        _uiState.update {
+            val next = !it.showDebugOverlay
+            it.copy(
+                showDebugOverlay = next,
+                debugLogs = if (next) com.example.network.DebugLogBuffer.snapshot() else it.debugLogs
+            )
+        }
+    }
+
+    fun clearDebugLogs() {
+        com.example.network.DebugLogBuffer.clear()
+        _uiState.update { it.copy(debugLogs = emptyList()) }
+    }
+
+    fun buildDebugReport(): String {
+        val s = _uiState.value
+        val v = voiceState.value
+        val h = s.hud
+        val logs = com.example.network.DebugLogBuffer.snapshot()
+        return buildString {
+            appendLine("=== Keşif Adası Hata Ayıklama ===")
+            appendLine("Backend: ${if (s.isCloudBackend) "Firebase RTDB" else "Lokal"}")
+            appendLine("Oda: ${s.roomCode.ifEmpty { "-" }} | Host: ${h.isHost} | Oyuncu: ${h.playerCount}")
+            appendLine("Ping: ${s.pingMs?.let { "${it} ms" } ?: "timeout/yok"}")
+            appendLine("FPS: ${h.fps} (${"%.1f".format(h.frameMs)} ms) | ModelCache: ${h.modelCacheActive}")
+            appendLine("Pos: (${"%.2f".format(h.posX)}, ${"%.2f".format(h.posZ)}) | Yaw: ${"%.0f".format(h.yaw)} | Walk: ${h.walkable}")
+            appendLine("Joy: (${"%.2f".format(h.joyX)}, ${"%.2f".format(h.joyY)}) | CamYaw: ${"%.0f".format(h.camYaw)}")
+            appendLine("Masks: B=${h.bridgeMask.toString(2)} C=${h.metaSnapshot.calmMask.toString(2)} K=${h.crystalMask.toString(2)} G=${h.gateOpen}")
+            appendLine("Ses: aktif=${v.isVoiceEnabled} izin=${v.hasMicPermission} mute=${v.isMicMuted} bağlı=${v.connectedPeerCount}")
+            h.lastEngineError?.let { appendLine("Son Engine Hata: $it") }
+            if (logs.isNotEmpty()) {
+                appendLine("--- Son Kayıtlar ---")
+                logs.forEach { appendLine(it) }
+            }
+        }
+    }
+
     fun createRoom() {
         val s = _uiState.value
         val safeName = RoleDistributor.sanitizeNickname(s.nickname)
@@ -165,14 +279,15 @@ class AppViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             repository.createRoom(safeName, s.avatarId)
                 .onSuccess { code ->
+                    openRoomsJob?.cancel()
+                    openRoomsJob = null
                     val uid = repository.currentUid.orEmpty()
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             roomCode = code,
                             selfUid = uid,
-                            screen = AppScreen.LOBBY,
-                            showJoinDialog = false
+                            screen = AppScreen.LOBBY
                         )
                     }
                     subscribeToRoom(code)
@@ -188,23 +303,24 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun joinRoom() {
+    fun joinOpenRoom(roomId: String) {
         val s = _uiState.value
         val safeName = RoleDistributor.sanitizeNickname(s.nickname)
         _uiState.update { it.copy(isBusy = true, errorMessage = null, nickname = safeName) }
         prefs.edit().putString("nickname", safeName).apply()
 
         viewModelScope.launch {
-            repository.joinRoom(s.joinCodeInput, safeName, s.avatarId)
+            repository.joinRoom(roomId, safeName, s.avatarId)
                 .onSuccess { code ->
+                    openRoomsJob?.cancel()
+                    openRoomsJob = null
                     val uid = repository.currentUid.orEmpty()
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             roomCode = code,
                             selfUid = uid,
-                            screen = AppScreen.LOBBY,
-                            showJoinDialog = false
+                            screen = AppScreen.LOBBY
                         )
                     }
                     subscribeToRoom(code)
@@ -222,23 +338,26 @@ class AppViewModel @JvmOverloads constructor(
 
     private fun subscribeToRoom(code: String) {
         observeJob?.cancel()
+        startPingLoop(code)
         val uid = _uiState.value.selfUid.ifEmpty { repository.currentUid.orEmpty() }
         voiceChat.joinRoomVoice(code, uid, _uiState.value.isCloudBackend)
+        com.example.network.DebugLogBuffer.log("ROOM", "Oda dinleniyor: $code (cloud=${_uiState.value.isCloudBackend})")
         observeJob = viewModelScope.launch {
             repository.observeRoom(code).collect { snapshot ->
                 gameInput.pushRoomSnapshot(snapshot)
                 if (snapshot == null) {
                     voiceChat.leaveRoomVoice()
-                    if (_uiState.value.screen != AppScreen.MENU) {
+                    if (_uiState.value.screen != AppScreen.MENU && _uiState.value.screen != AppScreen.OPEN_ROOMS) {
                         _uiState.update {
                             it.copy(
-                                screen = AppScreen.MENU,
+                                screen = AppScreen.OPEN_ROOMS,
                                 roomCode = "",
                                 roomSnapshot = null,
                                 showQuickChat = false,
                                 errorMessage = "Oda kapatıldı."
                             )
                         }
+                        startObservingOpenRooms()
                     }
                     return@collect
                 }
@@ -254,31 +373,22 @@ class AppViewModel @JvmOverloads constructor(
                         screen = nextScreen
                     )
                 }
-                if (nextScreen == AppScreen.LOBBY && snapshot.meta.expiresAt > 0L) {
-                    startLobbyExpiryTicker(code, snapshot.meta.expiresAt, snapshot.meta.hostUid == uid)
-                } else {
-                    expiryJob?.cancel()
-                    expiryJob = null
-                }
             }
         }
     }
 
-    private fun startLobbyExpiryTicker(code: String, expiresAt: Long, isHost: Boolean) {
-        if (expiryJob?.isActive == true) return
-        expiryJob = viewModelScope.launch {
+    private fun startPingLoop(code: String) {
+        pingJob?.cancel()
+        pingJob = viewModelScope.launch {
             while (true) {
-                val leftMs = expiresAt - System.currentTimeMillis()
-                val leftSec = ((leftMs + 999L) / 1000L).toInt().coerceAtLeast(0)
-                _uiState.update { it.copy(remainingCodeSeconds = leftSec) }
-                if (leftMs <= 0L) {
-                    if (_uiState.value.screen == AppScreen.LOBBY && _uiState.value.roomCode == code) {
-                        finishAndReturnToMenu(deleteRoom = isHost)
-                        _uiState.update { it.copy(errorMessage = "Oda kodunun 3 dakikalık süresi doldu.") }
-                    }
-                    break
+                val rtt = repository.measurePingMs(code)
+                _uiState.update { s ->
+                    s.copy(
+                        pingMs = rtt,
+                        debugLogs = if (s.showDebugOverlay) com.example.network.DebugLogBuffer.snapshot() else s.debugLogs
+                    )
                 }
-                delay(1000L)
+                delay(2500L)
             }
         }
     }
@@ -325,15 +435,35 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun onHudSnapshotFromEngine(snapshot: GameHudSnapshot) {
-        _uiState.update { it.copy(hud = snapshot) }
+        _uiState.update {
+            it.copy(
+                hud = snapshot,
+                debugLogs = if (it.showDebugOverlay) com.example.network.DebugLogBuffer.snapshot() else it.debugLogs
+            )
+        }
+    }
+
+    fun onLootEarned(loot: LootSummary) {
+        val gear = loot.newGear
+        prefs.edit()
+            .putInt("weaponLv", gear.weaponLv)
+            .putInt("armorLv", gear.armorLv)
+            .putInt("vitalityLv", gear.vitalityLv)
+            .apply()
+        gameInput.heroGear = gear
+        _uiState.update { it.copy(heroGear = gear) }
+    }
+
+    fun spawnNextBossWave() {
+        gameInput.triggerNextBossWave()
     }
 
     fun finishAndReturnToMenu(deleteRoom: Boolean) {
         val s = _uiState.value
         observeJob?.cancel()
         observeJob = null
-        expiryJob?.cancel()
-        expiryJob = null
+        pingJob?.cancel()
+        pingJob = null
         voiceChat.leaveRoomVoice()
         gameInput.pushRoomSnapshot(null)
         _uiState.update {
@@ -342,6 +472,8 @@ class AppViewModel @JvmOverloads constructor(
                 roomCode = "",
                 roomSnapshot = null,
                 showQuickChat = false,
+                pingMs = null,
+                showDebugOverlay = false,
                 hud = GameHudSnapshot()
             )
         }
@@ -369,8 +501,9 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
+        openRoomsJob?.cancel()
         observeJob?.cancel()
-        expiryJob?.cancel()
+        pingJob?.cancel()
         voiceChat.release()
         updater.release()
         super.onCleared()

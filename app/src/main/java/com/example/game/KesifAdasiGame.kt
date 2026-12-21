@@ -6,16 +6,23 @@ import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.g3d.Environment
 import com.badlogic.gdx.graphics.g3d.Model
 import com.badlogic.gdx.graphics.g3d.ModelBatch
+import com.badlogic.gdx.graphics.g3d.ModelCache
 import com.badlogic.gdx.graphics.g3d.ModelInstance
+import com.badlogic.gdx.graphics.VertexAttributes
+import com.badlogic.gdx.graphics.g3d.Material
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight
-import com.badlogic.gdx.graphics.g3d.environment.DirectionalShadowLight
 import com.badlogic.gdx.graphics.g3d.environment.PointLight
-import com.badlogic.gdx.graphics.g3d.utils.DepthShaderProvider
+import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader
+import com.badlogic.gdx.graphics.g3d.utils.AnimationController
+import com.badlogic.gdx.graphics.g3d.utils.DefaultShaderProvider
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
 import com.badlogic.gdx.math.Vector3
 import com.example.network.ActionKind
 import com.example.network.AvatarStyle
 import com.example.network.PlayerNetState
+import com.example.network.HeroGear
+import com.example.network.LootSummary
 import com.example.network.PresetEmote
 import com.example.network.Role
 import com.example.network.RoleDistributor
@@ -45,12 +52,11 @@ import kotlin.random.Random
 
 /**
  * Upgraded Keşif Adası 3D engine featuring open-source libGDX rendering techniques:
- * - Real-time DirectionalShadowLight shadow mapping pass (DepthShaderProvider)
  * - Custom GLSL AtmosphericSkyDome gradient with golden sun disc & volumetric halo
  * - Custom GLSL OceanWaterShader with vertex waves, Fresnel sky reflection, sun glints & foam
- * - Distance atmospheric fog (ColorAttribute.Fog) + dynamic PointLights per lit crystal
- * - Effects3D particle bursts, vertical sky light beams, energy conduits, shockwave rings & camera shake
- * - Optional CC0 Kenney .glb loading via gdx-gltf
+ * - Distance atmospheric fog (ColorAttribute.Fog) + dynamic PointLights
+ * - Effects3D particle bursts, vertical sky light beams & camera shake
+ * - Animated CC0 KayKit Adventurers heroes + Skeleton Warlord shared Raid Boss via gdx-gltf
  */
 class KesifAdasiGame(
     private var roomCode: String,
@@ -59,6 +65,7 @@ class KesifAdasiGame(
     private var initialAvatarId: Int,
     private val repository: RoomRepository,
     private val inputState: GameInputState,
+    private val onLootEarned: (LootSummary) -> Unit = {},
     private val onHudUpdate: (GameHudSnapshot) -> Unit
 ) : KtxApplicationAdapter {
 
@@ -89,10 +96,21 @@ class KesifAdasiGame(
             prevCalmMask = 0
             prevCrystalMask = 0
             prevGateOpen = false
+            prevBossWave = 0
+            lastLootedWave = 0
+            lastLootSummary = null
             optimisticBridgeMask = 0
             optimisticCalmMask = 0
             optimisticCrystalMask = 0
+            optimisticBossHpFloor = Int.MAX_VALUE
             optimisticUntilMs = 0L
+            localHeroHp = inputState.heroGear.totalMaxHp(AvatarStyle.byId(initialAvatarId))
+            attackCooldownTimer = 0f
+            shieldTimer = 0f
+            combatToastTr = null
+            combatToastTimer = 0f
+            bossSlamTimer = 2.5f
+            bossAnimName = "Idle_Combat"
             lastActionProcessedTs.clear()
             lastSyncedMeta = RoomMeta()
             inputState.setJoystick(0f, 0f)
@@ -100,10 +118,10 @@ class KesifAdasiGame(
     }
 
     private lateinit var camera: PerspectiveCamera
+    private lateinit var previewCamera: PerspectiveCamera
     private lateinit var modelBatch: ModelBatch
-    private lateinit var shadowBatch: ModelBatch
     private lateinit var environment: Environment
-    private var shadowLight: DirectionalShadowLight? = null
+    private lateinit var previewEnvironment: Environment
     private lateinit var skyDome: AtmosphericSkyDome
     private lateinit var oceanShader: OceanWaterShader
     private lateinit var effects3D: Effects3D
@@ -114,15 +132,42 @@ class KesifAdasiGame(
 
     private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Reusable static models & instances
+    // Reusable static models & instances (merged via ModelCache to slash draw calls!)
     private val disposableModels = mutableListOf<Model>()
     private val staticInstances = mutableListOf<ModelInstance>()
+    private var staticCache: ModelCache? = null
+    private var useStaticCache: Boolean = false
+    private var staticCacheBuilt: Boolean = false
+    private var worldReady: Boolean = false
+    private var startupFrames: Int = 0
     private val cloudInstances = mutableListOf<Pair<ModelInstance, Vector3>>()
-    private val crystalPointLights = mutableMapOf<Int, PointLight>()
+    private var activeCrystalLight: PointLight? = null
+    private var playerShadowModel: Model? = null
+    private val playerShadowInstances = mutableMapOf<String, ModelInstance>()
 
     private lateinit var sunGateDoorInstance: ModelInstance
     private lateinit var guideArrowInstance: ModelInstance
+    private lateinit var windmillBladesInstance: ModelInstance
     private var guideArrowVisible: Boolean = false
+
+    private data class SailboatAnim(
+        val instance: ModelInstance,
+        val baseX: Float,
+        val baseZ: Float,
+        val baseYaw: Float,
+        val phase: Float
+    )
+
+    private data class SeagullAnim(
+        val instance: ModelInstance,
+        val radius: Float,
+        val height: Float,
+        val speed: Float,
+        val phase: Float
+    )
+
+    private val sailboatInstances = mutableListOf<SailboatAnim>()
+    private val seagullInstances = mutableListOf<SeagullAnim>()
     private val builtBridgeInstances = mutableMapOf<Int, ModelInstance>()
     private val ghostBridgeInstances = mutableMapOf<Int, ModelInstance>()
     private val unlitCrystalInstances = mutableMapOf<Int, ModelInstance>()
@@ -136,10 +181,47 @@ class KesifAdasiGame(
     private lateinit var plateBOff: ModelInstance
     private lateinit var plateBOn: ModelInstance
 
-    // Character models cached by avatar ID (0..7)
-    private val avatarModels = mutableMapOf<Int, Model>()
+    // Rigged KayKit GLB hero instances cached by avatar ID (0..4)
     private val playerInstances = mutableMapOf<String, ModelInstance>()
+    private val playerAvatarIds = mutableMapOf<String, Int>()
+    private val playerIsGltf = mutableMapOf<String, Boolean>()
+    private val playerAnimControllers = mutableMapOf<String, AnimationController?>()
+    private val playerAnimNames = mutableMapOf<String, String>()
     private val interpolatedPlayers = mutableMapOf<String, PlayerNetState>()
+
+    // Live Menu Hero Showcase (selected KayKit GLB rendered crisp on the left pane)
+    private var previewAvatarId: Int = -1
+    private var previewHeroInstance: ModelInstance? = null
+    private var previewHeroIsGltf: Boolean = false
+    private var previewAnimController: AnimationController? = null
+    private var previewAnimTimer: Float = 0f
+    private var previewPlayingAction: Boolean = false
+    private var previewPedestalInstance: ModelInstance? = null
+    private var previewRingInstance: ModelInstance? = null
+    private var previewShadowInstance: ModelInstance? = null
+
+    // Shared Raid Boss (Skeleton Warlord GLB)
+    private var bossInstance: ModelInstance? = null
+    private var bossIsGltf: Boolean = false
+    private var bossAnimController: AnimationController? = null
+    private var bossShadowInstance: ModelInstance? = null
+    private var bossAnimName: String = "Idle_Combat"
+    private var bossRenderX: Float = 0f
+    private var bossRenderZ: Float = -4.5f
+    private var bossRenderYaw: Float = 0f
+    private var bossSlamTimer: Float = 2.5f
+    private var bossAttackAnimTimer: Float = 0f
+    private var prevBossWave: Int = 0
+    private var lastLootedWave: Int = 0
+    private var lastLootSummary: LootSummary? = null
+
+    // Local hero RPG combat state
+    private var localHeroHp: Int = 145
+    private var attackCooldownTimer: Float = 0f
+    private var shieldTimer: Float = 0f
+    private var selfAttackAnimTimer: Float = 0f
+    private var combatToastTr: String? = null
+    private var combatToastTimer: Float = 0f
 
     // Local player state
     private var localPos = vec3(0f, 0f, 2.2f)
@@ -158,77 +240,95 @@ class KesifAdasiGame(
     private var prevCrystalMask = 0
     private var prevGateOpen = false
 
-    // Short-lived optimistic masks so bridge/calm/puzzle/crystal taps respond instantaneously
+    // Short-lived optimistic masks so bridge/calm/puzzle/crystal/attack taps respond instantaneously
     private var optimisticBridgeMask = 0
     private var optimisticCalmMask = 0
     private var optimisticCrystalMask = 0
+    private var optimisticBossHpFloor = Int.MAX_VALUE
     private var optimisticUntilMs = 0L
 
     private var lastActionProcessedTs = mutableMapOf<String, Long>()
     private var lastHostSyncMs = 0L
     private var lastSyncedMeta = RoomMeta()
 
+    // Live FPS / frame-time diagnostics
+    private var fpsAccumTime = 0f
+    private var fpsAccumFrames = 0
+    private var measuredFps = 0
+    private var measuredFrameMs = 0f
+    private var lastEngineError: String? = null
+
     private val projectedPos = Vector3()
-    private val shadowCenter = Vector3()
 
     override fun create() {
         camera = PerspectiveCamera(50f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
         camera.near = 1.0f
         camera.far = 280f
 
-        modelBatch = ModelBatch()
-        shadowBatch = ModelBatch(DepthShaderProvider())
+        previewCamera = PerspectiveCamera(40f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
+        previewCamera.near = 0.5f
+        previewCamera.far = 40f
+
+        val shaderConfig = DefaultShader.Config().apply {
+            // All 6 KayKit GLB rigs use exactly 41 bones (libGDX default is 12).
+            // 48 bones stays safely within GLES2/emulator vertex uniform limits (48 * 4 = 192 vec4s).
+            numBones = 48
+            numDirectionalLights = 2
+            numPointLights = 4
+            numSpotLights = 0
+        }
+        modelBatch = ModelBatch(DefaultShaderProvider(shaderConfig))
+        // Keep create() lightweight so the SurfaceView commits its first frame well under 1000ms
         skyDome = AtmosphericSkyDome()
+
+        environment = Environment().apply {
+            set(ColorAttribute(ColorAttribute.AmbientLight, 0.50f, 0.56f, 0.65f, 1f))
+            // Atmospheric horizon fog matching SkyDome
+            set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
+            // Primary warm sunlight (no expensive FBO shadow pass)
+            add(DirectionalLight().set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f))
+            // Cool sky bounce fill light
+            add(DirectionalLight().set(0.36f, 0.56f, 0.80f, 0.65f, -0.35f, 0.68f))
+            // Just 2 fast PointLights total: central plaza glow + 1 dynamic crystal light
+            add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
+            val dynamicCrystal = PointLight().set(0.2f, 0.9f, 0.6f, 0f, 3.4f, 0f, 0f)
+            activeCrystalLight = dynamicCrystal
+            add(dynamicCrystal)
+        }
+
+        // Crisp studio-like lighting specifically for the selected 3D hero preview on the left pane
+        previewEnvironment = Environment().apply {
+            set(ColorAttribute(ColorAttribute.AmbientLight, 0.62f, 0.66f, 0.74f, 1f))
+            add(DirectionalLight().set(1.0f, 0.96f, 0.88f, -0.35f, -0.55f, -0.76f))
+            add(DirectionalLight().set(0.42f, 0.68f, 0.96f, 0.75f, -0.25f, 0.60f))
+        }
+    }
+
+    private fun ensureWorldReady() {
+        if (worldReady) return
+        worldReady = true
+
         oceanShader = OceanWaterShader()
         effects3D = Effects3D()
 
-        environment = Environment().apply {
-            set(ColorAttribute(ColorAttribute.AmbientLight, 0.44f, 0.50f, 0.60f, 1f))
-            // Atmospheric horizon fog matching SkyDome
-            set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
-            // Cool sky bounce rim light
-            add(DirectionalLight().set(0.34f, 0.54f, 0.78f, 0.65f, -0.35f, 0.68f))
-            // Warm golden lantern point light in the central plaza
-            add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
-            // Warm beacon light atop the coastal lighthouse landmark
-            add(
-                PointLight().set(
-                    1.0f, 0.90f, 0.58f,
-                    IslandWorldData.LIGHTHOUSE_X, 11.4f, IslandWorldData.LIGHTHOUSE_Z, 55f
-                )
-            )
-        }
-
-        // Ultra-sharp 2048x2048 real-time shadow map covering the enlarged island
-        try {
-            @Suppress("DEPRECATION")
-            val sl = DirectionalShadowLight(2048, 2048, 76f, 76f, 2f, 130f).apply {
-                set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
-            }
-            shadowLight = sl
-            environment.add(sl)
-            environment.shadowMap = sl
-        } catch (t: Throwable) {
-            try {
-                @Suppress("DEPRECATION")
-                val sl = DirectionalShadowLight(1024, 1024, 68f, 68f, 2f, 120f).apply {
-                    set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f)
-                }
-                shadowLight = sl
-                environment.add(sl)
-                environment.shadowMap = sl
-            } catch (t2: Throwable) {
-                Gdx.app.log("KesifAdasi", "Shadow map fallback to directional light: ${t2.message}")
-                environment.add(DirectionalLight().set(1.0f, 0.93f, 0.78f, -0.52f, -0.78f, -0.45f))
-            }
-        }
+        val mb = ModelBuilder()
+        val attrs = (VertexAttributes.Usage.Position or VertexAttributes.Usage.Normal).toLong()
+        val pedestalModel = track(
+            mb.createCylinder(2.15f, 0.24f, 2.15f, 24, Material(ColorAttribute.createDiffuse(0.18f, 0.26f, 0.34f, 1f)), attrs)
+        )
+        val ringModel = track(
+            mb.createCylinder(2.34f, 0.08f, 2.34f, 24, Material(ColorAttribute.createDiffuse(0.99f, 0.78f, 0.24f, 1f)), attrs)
+        )
+        previewPedestalInstance = ModelInstance(pedestalModel)
+        previewRingInstance = ModelInstance(ringModel)
 
         textures = ProceduralTextures()
         factory = LowPolyModelFactory(textures)
         assetLoader = KenneyAssetLoader(factory)
 
         buildWorldModels()
-        Gdx.app.log("KesifAdasi", "3D world + procedural textures + 2K shadows + ocean shader initialized")
+        previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
+        Gdx.app.log("KesifAdasi", "3D world ready (staged startup + ModelCache + 48-bone shader)")
     }
 
     private fun track(model: Model): Model {
@@ -265,14 +365,81 @@ class KesifAdasiGame(
         guideArrowInstance = ModelInstance(track(factory.createGuideArrow()))
 
         // Iconic coastal lighthouse landmark on NE corner of central hub
+        val lhInst = ModelInstance(
+            track(factory.createLighthouse()),
+            IslandWorldData.LIGHTHOUSE_X,
+            0f,
+            IslandWorldData.LIGHTHOUSE_Z
+        )
+        staticInstances.add(lhInst)
+
+        // Coastal village cottages, windmill, dock pier, campfire, signpost & broadleaf oak groves
+        IslandWorldData.cottages.forEach { c ->
+            val inst = ModelInstance(track(factory.createCottage(c.roofHex)))
+            inst.transform.setToTranslation(c.x, 0f, c.z)
+            inst.transform.rotate(Vector3.Y, c.yaw)
+            staticInstances.add(inst)
+        }
         staticInstances.add(
             ModelInstance(
-                track(factory.createLighthouse()),
-                IslandWorldData.LIGHTHOUSE_X,
+                track(factory.createWindmillTower()),
+                IslandWorldData.WINDMILL_X,
                 0f,
-                IslandWorldData.LIGHTHOUSE_Z
+                IslandWorldData.WINDMILL_Z
             )
         )
+        windmillBladesInstance = ModelInstance(
+            track(factory.createWindmillBlades()),
+            IslandWorldData.WINDMILL_X,
+            6.85f,
+            IslandWorldData.WINDMILL_Z + 1.92f
+        )
+        staticInstances.add(
+            ModelInstance(
+                track(factory.createDockPier()),
+                IslandWorldData.DOCK_X,
+                0f,
+                IslandWorldData.DOCK_Z
+            )
+        )
+        staticInstances.add(
+            ModelInstance(
+                track(factory.createCampfire()),
+                IslandWorldData.CAMPFIRE_X,
+                0f,
+                IslandWorldData.CAMPFIRE_Z
+            )
+        )
+        val signpostInst = ModelInstance(track(factory.createSignpost()))
+        signpostInst.transform.setToTranslation(IslandWorldData.SIGNPOST_X, 0f, IslandWorldData.SIGNPOST_Z)
+        signpostInst.transform.rotate(Vector3.Y, 22f)
+        staticInstances.add(signpostInst)
+
+        val oakModels = mutableMapOf<Long, Model>()
+        IslandWorldData.oakTrees.forEach { oak ->
+            val oakModel = oakModels.getOrPut(oak.foliageHex) {
+                track(factory.createOakTree(oak.foliageHex))
+            }
+            val inst = ModelInstance(oakModel)
+            inst.transform.setToTranslation(oak.x, 0f, oak.z)
+            inst.transform.rotate(Vector3.Y, oak.yaw)
+            inst.transform.scale(oak.scale, oak.scale, oak.scale)
+            staticInstances.add(inst)
+        }
+
+        // Bobbing sailboats in the turquoise bays (animated outside ModelCache)
+        IslandWorldData.sailboats.forEachIndexed { idx, sb ->
+            val boatInst = ModelInstance(track(factory.createSailboat(sb.stripeHex)))
+            sailboatInstances.add(
+                SailboatAnim(boatInst, sb.x, sb.z, sb.yaw, phase = idx * 2.1f)
+            )
+        }
+
+        // Soaring coastal seagulls orbiting above the islands
+        val seagullModel = track(factory.createSeagull())
+        seagullInstances.add(SeagullAnim(ModelInstance(seagullModel), 20f, 15.0f, 0.24f, 0f))
+        seagullInstances.add(SeagullAnim(ModelInstance(seagullModel), 28f, 17.5f, 0.19f, 2.2f))
+        seagullInstances.add(SeagullAnim(ModelInstance(seagullModel), 36f, 19.2f, 0.16f, 4.4f))
 
         // Glowing warm lantern posts framing every wider bridge entrance & Sun Gate plaza
         val lanternModel = track(factory.createLanternPost())
@@ -331,7 +498,7 @@ class KesifAdasiGame(
             staticInstances.add(inst)
         }
 
-        // Distant scenic sea-stacks framing the lagoon horizon
+        // Distant scenic sea-stacks framing the lagoon horizon (excluded from shadow pass for speed)
         val stackTreeModel = track(factory.createSeaStack(true))
         val stackBareModel = track(factory.createSeaStack(false))
         IslandWorldData.seaStacks.forEach { s ->
@@ -356,7 +523,7 @@ class KesifAdasiGame(
             ghostBridgeInstances[b.id] = ModelInstance(ghostM, b.centerX, 0f, b.centerZ)
         }
 
-        // 4 Crystal shrines + dynamic PointLights that switch on when ignited
+        // 4 Crystal shrines (single dynamic PointLight tracks nearest lit crystal for GPU speed)
         IslandWorldData.crystals.forEach { c ->
             unlitCrystalInstances[c.id] = ModelInstance(
                 track(factory.createCrystal(c.colorHex, false)),
@@ -370,12 +537,6 @@ class KesifAdasiGame(
                 0f,
                 c.z
             )
-            val r = ((c.colorHex shr 16) and 0xFF) / 255f
-            val g = ((c.colorHex shr 8) and 0xFF) / 255f
-            val b = (c.colorHex and 0xFF) / 255f
-            val pl = PointLight().set(r, g, b, c.x, 3.4f, c.z, 0f)
-            crystalPointLights[c.id] = pl
-            environment.add(pl)
         }
 
         // Elemental guardian creature
@@ -409,6 +570,46 @@ class KesifAdasiGame(
                 pz.z
             )
         }
+
+        // Lightweight flat contact shadow disc for characters (replaces heavy 3D shadow map pass!)
+        playerShadowModel = track(
+            com.badlogic.gdx.graphics.g3d.utils.ModelBuilder().createCylinder(
+                1.05f, 0.02f, 1.05f, 10,
+                com.badlogic.gdx.graphics.g3d.Material(
+                    ColorAttribute.createDiffuse(0.05f, 0.12f, 0.18f, 1f),
+                    com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.34f)
+                ),
+                com.badlogic.gdx.graphics.VertexAttributes.Usage.Position.toLong()
+            )
+        )
+
+        // Defer ModelCache batching to frame 2 so frame 1 commits immediately to SurfaceSyncGroup
+        com.example.network.DebugLogBuffer.log(
+            "GFX",
+            "Dünya hazır (statik=${staticInstances.size}, cache erteleniyor)"
+        )
+    }
+
+    private fun buildStaticCacheOnce() {
+        if (staticCacheBuilt) return
+        staticCacheBuilt = true
+        runCatching {
+            val cache = ModelCache()
+            cache.begin()
+            cache.add(staticInstances)
+            cache.end()
+            staticCache = cache
+            useStaticCache = true
+            com.example.network.DebugLogBuffer.log(
+                "GFX",
+                "ModelCache hazır (statik=${staticInstances.size})"
+            )
+        }.onFailure { err ->
+            Gdx.app.log("KesifAdasi", "ModelCache fallback: ${err.message}")
+            lastEngineError = "ModelCache: ${err.message}"
+            com.example.network.DebugLogBuffer.log("GFX", "ModelCache hata: ${err.message}")
+            useStaticCache = false
+        }
     }
 
     override fun resize(width: Int, height: Int) {
@@ -416,12 +617,48 @@ class KesifAdasiGame(
             camera.viewportWidth = width.toFloat()
             camera.viewportHeight = height.toFloat()
             camera.update()
+            previewCamera.viewportWidth = width.toFloat()
+            previewCamera.viewportHeight = height.toFloat()
+            previewCamera.update()
         }
     }
 
     override fun render() {
-        val dt = Gdx.graphics.deltaTime.coerceAtMost(0.05f)
+        val rawDt = Gdx.graphics.deltaTime
+        val dt = rawDt.coerceAtMost(0.05f)
         elapsed += dt
+
+        fpsAccumTime += rawDt
+        fpsAccumFrames += 1
+        if (fpsAccumTime >= 0.5f) {
+            measuredFps = (fpsAccumFrames / fpsAccumTime).toInt().coerceAtLeast(1)
+            measuredFrameMs = (fpsAccumTime * 1000f) / fpsAccumFrames
+            fpsAccumTime = 0f
+            fpsAccumFrames = 0
+        }
+
+        if (startupFrames < 10) startupFrames += 1
+
+        // Frame 1: draw ONLY the instant sky dome so Android's SurfaceSyncGroup commits in <50ms
+        if (startupFrames == 1 && !worldReady && !sessionActive) {
+            camera.position.set(0f, 24f, 52f)
+            camera.lookAt(0f, 1.8f, 0f)
+            camera.up.set(Vector3.Y)
+            camera.update()
+            Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
+            Gdx.gl.glClearColor(0.56f, 0.82f, 0.94f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+            skyDome.render(camera, elapsed)
+            return
+        }
+
+        // Frame 2: build ocean, particles, textures, and island meshes
+        ensureWorldReady()
+
+        // Frame 3: merge static props into ModelCache for steady high FPS
+        if (startupFrames == 3 && !staticCacheBuilt) {
+            buildStaticCacheOnce()
+        }
 
         if (!sessionActive) {
             // Cinematic Menu/Lobby orbit showing animated ocean waves, sky dome, beams & particles!
@@ -437,14 +674,30 @@ class KesifAdasiGame(
 
             renderWorldPasses(
                 meta = RoomMeta(crystalMask = 0b1111),
-                shadowFocus = Vector3.Zero,
                 includePlayers = false
             )
+            // Defer 3.5 MB GLB + 48-bone shader compile until frame 4 so startup stays silky smooth
+            if (inputState.showHeroPreview && startupFrames >= 4) {
+                renderMenuHeroPreview(dt)
+            }
             return
         }
 
         if (dashTimer > 0f) dashTimer = (dashTimer - dt).coerceAtLeast(0f)
         if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
+        if (attackCooldownTimer > 0f) attackCooldownTimer = (attackCooldownTimer - dt).coerceAtLeast(0f)
+        if (shieldTimer > 0f) shieldTimer = (shieldTimer - dt).coerceAtLeast(0f)
+        if (selfAttackAnimTimer > 0f) selfAttackAnimTimer = (selfAttackAnimTimer - dt).coerceAtLeast(0f)
+        if (bossAttackAnimTimer > 0f) bossAttackAnimTimer = (bossAttackAnimTimer - dt).coerceAtLeast(0f)
+        if (combatToastTimer > 0f) {
+            combatToastTimer = (combatToastTimer - dt).coerceAtLeast(0f)
+            if (combatToastTimer <= 0f) combatToastTr = null
+        }
+
+        val heroStyle = AvatarStyle.byId(initialAvatarId)
+        val currentGear = inputState.heroGear
+        val heroMaxHp = currentGear.totalMaxHp(heroStyle)
+        localHeroHp = localHeroHp.coerceIn(0, heroMaxHp)
 
         val snapshot = inputState.peekRoomSnapshot()
         val nowMs = System.currentTimeMillis()
@@ -452,15 +705,45 @@ class KesifAdasiGame(
             optimisticBridgeMask = 0
             optimisticCalmMask = 0
             optimisticCrystalMask = 0
+            optimisticBossHpFloor = Int.MAX_VALUE
         }
         val rawMeta = snapshot?.meta ?: lastSyncedMeta
         val meta = rawMeta.copy(
             bridgeMask = rawMeta.bridgeMask or optimisticBridgeMask,
             calmMask = rawMeta.calmMask or optimisticCalmMask,
-            crystalMask = rawMeta.crystalMask or optimisticCrystalMask
+            crystalMask = rawMeta.crystalMask or optimisticCrystalMask,
+            bossHp = if (rawMeta.isBossActive && optimisticBossHpFloor < rawMeta.bossHp) {
+                optimisticBossHpFloor.coerceAtLeast(0)
+            } else {
+                rawMeta.bossHp
+            }
         )
         val isHost = meta.hostUid.isEmpty() || meta.hostUid == selfUid
         val selfRemote = snapshot?.players?.get(selfUid)
+
+        // Allow host to spawn next stronger Raid Boss wave right from Victory Loot overlay
+        if (inputState.consumeNextBossWave() && isHost) {
+            val nextWave = (meta.bossWave.coerceAtLeast(1)) + 1
+            val nextHp = bossHpForWave(nextWave)
+            val respawned = meta.copy(
+                status = RoomStatus.PLAYING,
+                bossWave = nextWave,
+                bossMaxHp = nextHp,
+                bossHp = nextHp,
+                bossX = 0f,
+                bossZ = -4.5f,
+                updatedAt = nowMs
+            )
+            localHeroHp = heroMaxHp
+            lastLootSummary = null
+            optimisticBossHpFloor = Int.MAX_VALUE
+            lastSyncedMeta = respawned
+            lastHostSyncMs = nowMs
+            networkScope.launch { repository.updateHostMeta(roomCode, respawned) }
+            effects3D.spawnBurst(0f, 2.2f, -4.5f, 0xFFEF4444, count = 42, speed = 8.4f)
+            triggerCameraShake(0.45f, 0.5f)
+            showCombatToast("İskelet Lordu Lv.$nextWave geldi!", 2.0f)
+        }
 
         // All 4 cooperative roles are granted to every player simultaneously
         val effectiveRoleMask = RoleDistributor.ALL_ROLES_MASK
@@ -495,7 +778,7 @@ class KesifAdasiGame(
             effects3D.spawnSprintTrail(localPos.x, localPos.y, localPos.z, 0xFFCBD5E1, dt * 0.45f)
         }
 
-        // 2. Process interact button press
+        // 2. Process interact / combat skill button press
         val selfStateNow = (selfRemote ?: PlayerNetState(uid = selfUid, name = initialNickname, avatar = initialAvatarId)).copy(
             x = localPos.x,
             y = localPos.y,
@@ -505,11 +788,61 @@ class KesifAdasiGame(
             activeRole = activeRole.id,
             moving = localMoving
         )
-        val prompt = IslandWorldData.findNearestInteractable(selfStateNow, meta)
+        val prompt = IslandWorldData.findNearestInteractable(selfStateNow, meta, heroStyle)
         if (inputState.consumeAction()) {
             idleHintTimer = 0f
             if (prompt.canPerform) {
-                if (prompt.targetId == 9) {
+                if (prompt.kind == ActionKind.ATTACK && meta.isBossActive) {
+                    if (attackCooldownTimer <= 0f) {
+                        attackCooldownTimer = heroStyle.attackCooldownSec
+                        selfAttackAnimTimer = 0.42f
+                        val baseAtk = currentGear.totalAttack(heroStyle)
+                        val isCrit = Random.nextFloat() < heroStyle.critChance
+                        val dmg = if (isCrit) baseAtk * 2 else baseAtk
+
+                        // Face the boss dramatically when striking
+                        localYaw = Math.toDegrees(
+                            atan2((meta.bossX - localPos.x).toDouble(), (meta.bossZ - localPos.z).toDouble())
+                        ).toFloat()
+
+                        // Hero-specific utility & VFX!
+                        val toast = when {
+                            heroStyle.healOnAttack > 0 -> {
+                                localHeroHp = (localHeroHp + heroStyle.healOnAttack).coerceAtMost(heroMaxHp)
+                                effects3D.spawnBurst(localPos.x, 1.3f, localPos.z, 0xFF2ECC71, count = 16, speed = 4.6f)
+                                effects3D.spawnBurst(meta.bossX, 2.4f, meta.bossZ, 0xFFA855F7, count = 24, speed = 6.2f)
+                                if (isCrit) "KRİTİK -$dmg · +${heroStyle.healOnAttack} Can!" else "-$dmg · +${heroStyle.healOnAttack} Can!"
+                            }
+                            heroStyle.damageMitigation > 0f -> {
+                                shieldTimer = 2.6f
+                                effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, 0xFF3B82F6, count = 16, speed = 4.0f)
+                                effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFE2E8F0, count = 20, speed = 5.8f)
+                                if (isCrit) "KRİTİK -$dmg · Kalkan!" else "-$dmg · Kalkan Açıldı!"
+                            }
+                            isCrit -> {
+                                effects3D.spawnBurst(meta.bossX, 2.6f, meta.bossZ, 0xFFFFD166, count = 30, speed = 7.4f)
+                                "KRİTİK -$dmg!"
+                            }
+                            else -> {
+                                effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, heroStyle.bodyColorHex, count = 20, speed = 5.8f)
+                                "-$dmg"
+                            }
+                        }
+                        showCombatToast(toast, 1.35f)
+                        triggerCameraShake(if (isCrit) 0.25f else 0.14f, if (isCrit) 0.36f else 0.18f)
+
+                        optimisticBossHpFloor = (meta.bossHp - dmg).coerceAtLeast(0)
+                        optimisticUntilMs = nowMs + 1600L
+
+                        if (isHost) {
+                            applyHostAction(ActionKind.ATTACK, dmg, meta)
+                        } else {
+                            networkScope.launch {
+                                repository.sendAction(roomCode, ActionKind.ATTACK, dmg)
+                            }
+                        }
+                    }
+                } else if (prompt.targetId == 9) {
                     dashTimer = 2.6f
                     effects3D.spawnBurst(localPos.x, 0.8f, localPos.z, 0xFFFFB703, count = 14, speed = 4.2f)
                 } else {
@@ -518,8 +851,17 @@ class KesifAdasiGame(
                     optimisticBridgeMask = optimisticBridgeMask or optUpdated.bridgeMask
                     optimisticCalmMask = optimisticCalmMask or optUpdated.calmMask
                     optimisticCrystalMask = optimisticCrystalMask or optUpdated.crystalMask
-                    optimisticUntilMs = System.currentTimeMillis() + 2500L
+                    optimisticUntilMs = nowMs + 2500L
 
+                    if (prompt.kind == ActionKind.CRYSTAL) {
+                        localHeroHp = (localHeroHp + 15).coerceAtMost(heroMaxHp)
+                        showCombatToast("+15 Can & Kristal Gücü!", 1.5f)
+                    }
+
+                    com.example.network.DebugLogBuffer.log(
+                        "ACT",
+                        "${prompt.kind.wire}#${prompt.targetId} (host=$isHost)"
+                    )
                     if (isHost) {
                         applyHostAction(prompt.kind, prompt.targetId, optUpdated)
                     } else {
@@ -531,16 +873,47 @@ class KesifAdasiGame(
             }
         }
 
-        // 3. Host-authoritative simulation
+        // 3. Host-authoritative simulation (quests + shared boss AI)
         if (isHost && snapshot != null && snapshot.meta.status == RoomStatus.PLAYING) {
-            runHostLogic(snapshot, meta)
+            runHostLogic(dt, snapshot, meta)
         }
 
-        // 4. Trigger 3D bursts & camera shake on world state transitions (for ALL players!)
+        // 3b. Local boss slam combat check (armor + knight shield mitigate incoming damage!)
+        if (meta.isBossActive) {
+            bossSlamTimer -= dt
+            if (bossSlamTimer <= 0f) {
+                bossSlamTimer = 2.8f
+                bossAttackAnimTimer = 0.72f
+                effects3D.spawnBurst(meta.bossX, 0.9f, meta.bossZ, 0xFFEF4444, count = 26, speed = 6.5f)
+                val distToBoss = hypot(localPos.x - meta.bossX, localPos.z - meta.bossZ)
+                if (distToBoss <= 4.8f) {
+                    val raw = 14 + meta.bossWave * 4
+                    val afterArmor = (raw - currentGear.totalArmor(heroStyle)).coerceAtLeast(4)
+                    val mitigated = if (shieldTimer > 0f) {
+                        (afterArmor * (1f - heroStyle.damageMitigation)).toInt().coerceAtLeast(2)
+                    } else {
+                        afterArmor
+                    }
+                    localHeroHp = (localHeroHp - mitigated).coerceAtLeast(0)
+                    triggerCameraShake(0.24f, 0.30f)
+                    if (localHeroHp <= 0) {
+                        localPos = vec3(0f, 0f, 11.0f)
+                        localHeroHp = heroMaxHp
+                        effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, 0xFF2ECC71, count = 22, speed = 5.0f)
+                        showCombatToast("Yeniden doğdun! (Tam Can)", 1.8f)
+                    } else {
+                        showCombatToast("Boss darbesi -$mitigated Can!", 1.15f)
+                    }
+                }
+            }
+        }
+
+        // 4. Trigger 3D bursts, boss spawn roar & loot reward on boss defeat (for ALL players!)
         triggerTransitionEffects(meta)
 
-        // 5. Update players, lighting, particles, animations & camera
+        // 5. Update players, boss animation, lighting, particles, animations & camera
         updateInterpolatedPlayers(dt, snapshot, selfStateNow)
+        updateBossInstance(dt, meta)
         updateAnimations(dt, meta)
         updateCrystalLights(meta.crystalMask, elapsed)
         effects3D.update(dt, elapsed, meta.crystalMask, meta.calmMask)
@@ -591,12 +964,12 @@ class KesifAdasiGame(
             guideArrowVisible = false
         }
 
-        // 6. Multi-pass 3D render (Shadows -> SkyDome -> Shaded World -> Ocean Shader -> Particle Beams)
-        renderWorldPasses(meta = meta, shadowFocus = localPos, includePlayers = true)
+        // 6. Fast 4-pass 3D render (SkyDome -> Cached Solid World -> Ocean -> Additive Particles)
+        renderWorldPasses(meta = meta, includePlayers = true)
 
-        // 7. Throttled HUD snapshot push (~15 Hz)
+        // 7. Throttled HUD snapshot push (~7 Hz for smooth Compose UI with minimal lag)
         hudPushTimer += dt
-        if (hudPushTimer >= 0.065f) {
+        if (hudPushTimer >= 0.14f) {
             hudPushTimer = 0f
             val bubbles = buildProjectedBubbles()
             val showHint = idleHintTimer > 5f || prompt.helperHintTr != null || meta.litCrystalCount == 0
@@ -614,54 +987,77 @@ class KesifAdasiGame(
                     interactPrompt = prompt,
                     hintMessageTr = hintMsg,
                     showHintCard = showHint,
-                    isCompleted = meta.status == RoomStatus.COMPLETED || meta.isAllCrystalsLit,
+                    isCompleted = meta.isBossDefeated || meta.status == RoomStatus.COMPLETED,
                     floatingBubbles = bubbles,
                     dashActive = dashTimer > 0f,
                     metaSnapshot = meta,
                     guideAngleDeg = guideAngleDeg,
                     guideTargetEmoji = guideTarget?.emoji ?: "✨",
                     guideColorHex = guideTarget?.colorHex ?: 0xFFFFCA3A,
-                    guideDistance = guideDist
+                    guideDistance = guideDist,
+                    bossActive = meta.isBossActive,
+                    bossHp = meta.bossHp,
+                    bossMaxHp = meta.bossMaxHp,
+                    bossWave = meta.bossWave,
+                    heroHp = localHeroHp,
+                    heroMaxHp = heroMaxHp,
+                    heroGear = currentGear,
+                    heroClassLabelTr = heroStyle.labelTr,
+                    heroShieldActive = shieldTimer > 0f,
+                    combatToastTr = combatToastTr,
+                    lastLoot = lastLootSummary,
+                    fps = measuredFps,
+                    frameMs = measuredFrameMs,
+                    posX = localPos.x,
+                    posZ = localPos.z,
+                    yaw = localYaw,
+                    joyX = inputState.joyX,
+                    joyY = inputState.joyY,
+                    camYaw = inputState.cameraYawOffset,
+                    walkable = IslandWorldData.isWalkable(localPos.x, localPos.z, meta.bridgeMask, meta.gateOpen),
+                    modelCacheActive = useStaticCache,
+                    isHost = isHost,
+                    playerCount = snapshot?.players?.size ?: 1,
+                    lastEngineError = lastEngineError
                 )
             )
         }
     }
 
-    private fun renderWorldPasses(meta: RoomMeta, shadowFocus: Vector3, includePlayers: Boolean) {
-        // Pass 1: Real-time directional shadow map pass
-        shadowLight?.let { sl ->
-            shadowCenter.set(shadowFocus.x, 0f, shadowFocus.z)
-            sl.begin(shadowCenter, camera.direction)
-            shadowBatch.begin(sl.camera)
-            renderGeometry(shadowBatch, meta, includePlayers, withEnvironment = false)
-            shadowBatch.end()
-            sl.end()
-        }
-
-        // Pass 2: Main viewport clear + atmospheric sky dome
+    private fun renderWorldPasses(meta: RoomMeta, includePlayers: Boolean) {
+        // Pass 1: Clear + atmospheric sky dome
         Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
         Gdx.gl.glClearColor(0.56f, 0.82f, 0.94f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
         skyDome.render(camera, elapsed)
 
-        // Pass 3: Lit, shadowed, fogged solid 3D world geometry
+        // Pass 2: Lit, fogged solid 3D world geometry (batched via ModelCache!)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
         Gdx.gl.glDepthMask(true)
         modelBatch.begin(camera)
-        renderGeometry(modelBatch, meta, includePlayers, withEnvironment = true)
+        renderGeometry(modelBatch, meta, includePlayers)
+        modelBatch.render(windmillBladesInstance, environment)
+        sailboatInstances.forEach { modelBatch.render(it.instance, environment) }
+        seagullInstances.forEach { modelBatch.render(it.instance, environment) }
         if (includePlayers && guideArrowVisible) {
             modelBatch.render(guideArrowInstance, environment)
         }
         cloudInstances.forEach { (inst, _) -> modelBatch.render(inst, environment) }
         modelBatch.end()
 
-        // Pass 4: Custom GLSL animated ocean waves (depth-read only so water never floods terrain)
+        // Pass 3: Fast GLSL animated ocean waves (depth-read only so water never floods terrain)
         oceanShader.render(camera, elapsed)
 
-        // Pass 5: Additive 3D particles, shockwaves, sky light beams & conduits
+        // Pass 4: Lightweight contact shadows + additive 3D particles & sky beams
         Gdx.gl.glDepthMask(false)
         modelBatch.begin(camera)
+        if (includePlayers) {
+            playerShadowInstances.values.forEach { modelBatch.render(it) }
+            if (meta.isBossActive) {
+                bossShadowInstance?.let { modelBatch.render(it) }
+            }
+        }
         effects3D.render(modelBatch, meta.crystalMask, elapsed)
         modelBatch.end()
         Gdx.gl.glDepthMask(true)
@@ -670,44 +1066,49 @@ class KesifAdasiGame(
     private fun renderGeometry(
         batch: ModelBatch,
         meta: RoomMeta,
-        includePlayers: Boolean,
-        withEnvironment: Boolean
+        includePlayers: Boolean
     ) {
-        val env = if (withEnvironment) environment else null
-        staticInstances.forEach { batch.render(it, env) }
+        if (useStaticCache) {
+            staticCache?.let { batch.render(it, environment) }
+        } else {
+            staticInstances.forEach { batch.render(it, environment) }
+        }
 
         IslandWorldData.bridges.forEach { b ->
             val built = (meta.bridgeMask and (1 shl b.id)) != 0
             val inst = if (built) builtBridgeInstances[b.id] else ghostBridgeInstances[b.id]
-            if (inst != null && (withEnvironment || built)) batch.render(inst, env)
+            if (inst != null) batch.render(inst, environment)
         }
 
-        batch.render(if (meta.plateA) plateAOn else plateAOff, env)
-        batch.render(if (meta.plateB) plateBOn else plateBOff, env)
+        batch.render(if (meta.plateA) plateAOn else plateAOff, environment)
+        batch.render(if (meta.plateB) plateBOn else plateBOff, environment)
         if (!meta.gateOpen || sunGateDoorInstance.transform.getTranslation(projectedPos).y > -2.0f) {
-            batch.render(sunGateDoorInstance, env)
+            batch.render(sunGateDoorInstance, environment)
         }
 
         IslandWorldData.creatures.forEach { cr ->
             val calm = (meta.calmMask and (1 shl cr.id)) != 0
             val inst = if (calm) calmCreatureInstances[cr.id] else grumpyCreatureInstances[cr.id]
-            if (inst != null) batch.render(inst, env)
+            if (inst != null) batch.render(inst, environment)
         }
 
         IslandWorldData.puzzles.forEach { pz ->
             val solved = (meta.calmMask and (1 shl (pz.id + 1))) != 0
             val inst = if (solved) solvedPuzzleInstances[pz.id] else unsolvedPuzzleInstances[pz.id]
-            if (inst != null) batch.render(inst, env)
+            if (inst != null) batch.render(inst, environment)
         }
 
         IslandWorldData.crystals.forEach { c ->
             val lit = (meta.crystalMask and (1 shl c.id)) != 0
             val inst = if (lit) litCrystalInstances[c.id] else unlitCrystalInstances[c.id]
-            if (inst != null) batch.render(inst, env)
+            if (inst != null) batch.render(inst, environment)
         }
 
         if (includePlayers) {
-            playerInstances.values.forEach { batch.render(it, env) }
+            playerInstances.values.forEach { batch.render(it, environment) }
+            if (meta.isBossActive || meta.isBossDefeated) {
+                bossInstance?.let { batch.render(it, environment) }
+            }
         }
     }
 
@@ -747,10 +1148,52 @@ class KesifAdasiGame(
             effects3D.spawnBurst(0f, 1.8f, IslandWorldData.GATE_Z, 0xFFFFCA3A, count = 38, speed = 7.5f)
             triggerCameraShake(0.45f, 0.48f)
         }
+        // Shared Raid Boss spawned!
+        if (meta.bossWave > prevBossWave && meta.bossHp > 0) {
+            prevBossWave = meta.bossWave
+            lastLootSummary = null
+            bossRenderX = meta.bossX
+            bossRenderZ = meta.bossZ
+            bossSlamTimer = 2.6f
+            effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFEF4444, count = 48, speed = 9.0f)
+            triggerCameraShake(0.55f, 0.62f)
+            showCombatToast("💀 İskelet Lordu Lv.${meta.bossWave} ortaya çıktı!", 2.4f)
+        }
+        // Shared Raid Boss defeated -> grant Silah + Zırh + Can loot upgrades!
+        if (meta.isBossDefeated && meta.bossWave > lastLootedWave) {
+            lastLootedWave = meta.bossWave
+            effects3D.spawnBurst(meta.bossX, 2.4f, meta.bossZ, 0xFFFFD166, count = 56, speed = 9.5f)
+            effects3D.spawnBurst(meta.bossX, 1.6f, meta.bossZ, 0xFF2ECC71, count = 30, speed = 7.0f)
+            triggerCameraShake(0.6f, 0.65f)
+            val prevGear = inputState.heroGear
+            val upgraded = HeroGear(
+                weaponLv = prevGear.weaponLv + 1,
+                armorLv = prevGear.armorLv + 1,
+                vitalityLv = prevGear.vitalityLv + 1
+            )
+            val loot = LootSummary(
+                bossWaveCleared = meta.bossWave,
+                weaponBonus = 1,
+                armorBonus = 1,
+                vitalityBonus = 1,
+                newGear = upgraded
+            )
+            inputState.heroGear = upgraded
+            lastLootSummary = loot
+            localHeroHp = upgraded.totalMaxHp(AvatarStyle.byId(initialAvatarId))
+            onLootEarned(loot)
+        }
         prevBridgeMask = meta.bridgeMask
         prevCalmMask = meta.calmMask
         prevCrystalMask = meta.crystalMask
         prevGateOpen = meta.gateOpen
+    }
+
+    private fun bossHpForWave(wave: Int): Int = 260 + wave.coerceAtLeast(1) * 120
+
+    private fun showCombatToast(msg: String, duration: Float) {
+        combatToastTr = msg
+        combatToastTimer = duration
     }
 
     private fun triggerCameraShake(duration: Float, intensity: Float) {
@@ -759,14 +1202,27 @@ class KesifAdasiGame(
     }
 
     private fun updateCrystalLights(crystalMask: Int, elapsed: Float) {
+        val pl = activeCrystalLight ?: return
+        var bestDist = Float.MAX_VALUE
+        var chosen: com.example.world.CrystalSpot? = null
         IslandWorldData.crystals.forEach { c ->
-            val pl = crystalPointLights[c.id] ?: return@forEach
             val lit = (crystalMask and (1 shl c.id)) != 0
-            pl.intensity = if (lit) {
-                48f + sin(elapsed * 3.2f + c.id) * 12f
-            } else {
-                0f
+            if (lit) {
+                val d = hypot(localPos.x - c.x, localPos.z - c.z)
+                if (d < bestDist) {
+                    bestDist = d
+                    chosen = c
+                }
             }
+        }
+        val target = chosen
+        if (target != null) {
+            val r = ((target.colorHex shr 16) and 0xFF) / 255f
+            val g = ((target.colorHex shr 8) and 0xFF) / 255f
+            val b = (target.colorHex and 0xFF) / 255f
+            pl.set(r, g, b, target.x, 3.4f, target.z, 52f + sin(elapsed * 3.0f) * 10f)
+        } else {
+            pl.intensity = 0f
         }
     }
 
@@ -780,12 +1236,12 @@ class KesifAdasiGame(
         val jx = inputState.joyX
         val jy = inputState.joyY
         val mag = hypot(jx, jy)
-        if (mag > 0.05f) {
+        if (mag > 0.04f) {
             idleHintTimer = 0f
             localMoving = true
             val baseSpeed = when {
-                dashTimer > 0f -> 11.5f
-                else -> 7.8f
+                dashTimer > 0f -> 12.2f
+                else -> 8.4f
             }
             val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
             val sinY = sin(camYawRad).toFloat()
@@ -808,6 +1264,13 @@ class KesifAdasiGame(
                 localPos.x = candidateX
             } else if (IslandWorldData.isWalkable(localPos.x, candidateZ, meta.bridgeMask, meta.gateOpen)) {
                 localPos.z = candidateZ
+            } else if (!IslandWorldData.isWalkable(localPos.x, localPos.z, meta.bridgeMask, meta.gateOpen)) {
+                // Recovery safety so player can never stay stuck outside walkable bounds
+                val dx = -localPos.x
+                val dz = -localPos.z
+                val d = hypot(dx, dz).coerceAtLeast(0.01f)
+                localPos.x += (dx / d) * baseSpeed * dt
+                localPos.z += (dz / d) * baseSpeed * dt
             }
             localYaw = Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat()
         } else {
@@ -832,7 +1295,7 @@ class KesifAdasiGame(
         repository.sendSelfStateThrottled(roomCode, stateToSend)
     }
 
-    private fun runHostLogic(snapshot: RoomSnapshot, currentMeta: RoomMeta) {
+    private fun runHostLogic(dt: Float, snapshot: RoomSnapshot, currentMeta: RoomMeta) {
         var next = currentMeta
         val now = System.currentTimeMillis()
 
@@ -857,17 +1320,48 @@ class KesifAdasiGame(
         }
         val gateNowOpen = next.gateOpen || (onA && onB) || lockUntil > now
         next = next.copy(
+            playerCount = allPlayers.size.coerceIn(1, 4),
             plateA = onA,
             plateB = onB,
             plateLockUntil = lockUntil,
             gateOpen = gateNowOpen
         )
 
-        if (next.isAllCrystalsLit && next.status != RoomStatus.COMPLETED) {
-            next = next.copy(status = RoomStatus.COMPLETED)
+        // Stage 2: When all 4 crystals are lit, summon the Shared Raid Boss!
+        if (next.isAllCrystalsLit && next.bossWave == 0) {
+            val hp = bossHpForWave(1)
+            next = next.copy(
+                bossWave = 1,
+                bossMaxHp = hp,
+                bossHp = hp,
+                bossX = 0f,
+                bossZ = -4.5f,
+                status = RoomStatus.PLAYING
+            )
+            processedNewAction = true
         }
 
-        if (next != lastSyncedMeta && (processedNewAction || now - lastHostSyncMs > 180L)) {
+        // Boss AI: chase nearest player inside the central plaza arena
+        if (next.isBossActive && allPlayers.isNotEmpty()) {
+            val target = allPlayers.minByOrNull { hypot(it.x - next.bossX, it.z - next.bossZ) }!!
+            val dx = target.x - next.bossX
+            val dz = target.z - next.bossZ
+            val dist = hypot(dx, dz)
+            if (dist > 2.6f) {
+                val speed = (2.1f + next.bossWave * 0.25f).coerceAtMost(3.6f)
+                val step = (speed * dt).coerceAtMost(dist)
+                val nx = (next.bossX + (dx / dist) * step).coerceIn(-12.5f, 12.5f)
+                val nz = (next.bossZ + (dz / dist) * step).coerceIn(-12.5f, 12.5f)
+                next = next.copy(bossX = nx, bossZ = nz)
+            }
+        }
+
+        if (next.isBossDefeated && next.status != RoomStatus.COMPLETED) {
+            next = next.copy(status = RoomStatus.COMPLETED)
+            processedNewAction = true
+        }
+
+        if (next != lastSyncedMeta && (processedNewAction || now - lastHostSyncMs > 220L)) {
             lastSyncedMeta = next
             lastHostSyncMs = now
             networkScope.launch {
@@ -893,16 +1387,104 @@ class KesifAdasiGame(
             ActionKind.CRYSTAL -> {
                 if (target in 0..3) {
                     val lit = meta.crystalMask or (1 shl target)
-                    val completed = (lit and 0b1111) == 0b1111
+                    val allLit = (lit and 0b1111) == 0b1111
+                    if (allLit && meta.bossWave == 0) {
+                        val hp = bossHpForWave(1)
+                        meta.copy(
+                            crystalMask = lit,
+                            bossWave = 1,
+                            bossMaxHp = hp,
+                            bossHp = hp,
+                            bossX = 0f,
+                            bossZ = -4.5f,
+                            status = RoomStatus.PLAYING
+                        )
+                    } else {
+                        meta.copy(crystalMask = lit)
+                    }
+                } else {
+                    meta
+                }
+            }
+            ActionKind.ATTACK -> {
+                if (meta.isBossActive) {
+                    val remaining = (meta.bossHp - target.coerceIn(1, 250)).coerceAtLeast(0)
                     meta.copy(
-                        crystalMask = lit,
-                        status = if (completed) RoomStatus.COMPLETED else meta.status
+                        bossHp = remaining,
+                        status = if (remaining == 0) RoomStatus.COMPLETED else RoomStatus.PLAYING
                     )
                 } else {
                     meta
                 }
             }
             ActionKind.PLATE -> meta
+        }
+    }
+
+    private fun updateBossInstance(dt: Float, meta: RoomMeta) {
+        if (!meta.isBossActive && !meta.isBossDefeated) return
+        val inst = bossInstance ?: run {
+            val loaded = assetLoader.loadBossOrFallback()
+            val created = ModelInstance(loaded.model)
+            bossIsGltf = loaded.isGltf
+            bossInstance = created
+            bossAnimController = if (loaded.isGltf && loaded.model.animations.size > 0) {
+                AnimationController(created).apply {
+                    allowSameAnimation = true
+                    setAnimation("Idle_Combat", -1)
+                }
+            } else {
+                null
+            }
+            playerShadowModel?.let { sModel ->
+                bossShadowInstance = ModelInstance(sModel)
+            }
+            created
+        }
+
+        val alpha = (dt * 6f).coerceIn(0f, 1f)
+        val dx = meta.bossX - bossRenderX
+        val dz = meta.bossZ - bossRenderZ
+        val moving = hypot(dx, dz) > 0.08f
+        bossRenderX += dx * alpha
+        bossRenderZ += dz * alpha
+        if (moving) {
+            bossRenderYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+        } else {
+            bossRenderYaw = Math.toDegrees(
+                atan2((localPos.x - bossRenderX).toDouble(), (localPos.z - bossRenderZ).toDouble())
+            ).toFloat()
+        }
+
+        bossAnimController?.let { ctrl ->
+            val desired = when {
+                meta.isBossDefeated -> "Death_A"
+                bossAttackAnimTimer > 0f -> "1H_Melee_Attack_Chop"
+                moving -> "Walking_A"
+                else -> "Idle_Combat"
+            }
+            if (bossAnimName != desired) {
+                val hasClip = inst.model.getAnimation(desired) != null
+                val clip = if (hasClip) desired else "Idle"
+                val loops = if (meta.isBossDefeated || bossAttackAnimTimer > 0f) 1 else -1
+                runCatching {
+                    ctrl.animate(clip, loops, 1.0f, null, 0.16f)
+                    bossAnimName = desired
+                }
+            }
+            ctrl.update(dt)
+        }
+
+        val scale = if (bossIsGltf) 2.15f else 1.85f
+        inst.transform.idt()
+        inst.transform.setToTranslation(bossRenderX, 0f, bossRenderZ)
+        inst.transform.rotate(Vector3.Y, bossRenderYaw)
+        inst.transform.scale(scale, scale, scale)
+
+        bossShadowInstance?.transform?.apply {
+            idt()
+            setToTranslation(bossRenderX, 0.06f, bossRenderZ)
+            scale(2.4f, 1f, 2.4f)
         }
     }
 
@@ -917,6 +1499,11 @@ class KesifAdasiGame(
         val activeUids = playersMap.keys
         playerInstances.keys.filter { it !in activeUids }.forEach { deadUid ->
             playerInstances.remove(deadUid)
+            playerAvatarIds.remove(deadUid)
+            playerIsGltf.remove(deadUid)
+            playerAnimControllers.remove(deadUid)
+            playerAnimNames.remove(deadUid)
+            playerShadowInstances.remove(deadUid)
             interpolatedPlayers.remove(deadUid)
         }
 
@@ -926,21 +1513,71 @@ class KesifAdasiGame(
             val ix = current.x + (target.x - current.x) * alpha
             val iz = current.z + (target.z - current.z) * alpha
             val iyaw = if (uid == selfUid) target.yaw else lerpAngle(current.yaw, target.yaw, alpha)
-            val bob = if (target.moving) abs(sin(elapsed * 11f)) * 0.14f else sin(elapsed * 2.4f) * 0.03f
+
+            val style = AvatarStyle.byId(target.avatar)
+            val needRebuild = playerInstances[uid] == null || playerAvatarIds[uid] != style.id
+            val instance = if (needRebuild) {
+                val loaded = assetLoader.loadCharacterOrFallback(style)
+                val inst = ModelInstance(loaded.model)
+                playerInstances[uid] = inst
+                playerAvatarIds[uid] = style.id
+                playerIsGltf[uid] = loaded.isGltf
+                val ctrl = if (loaded.isGltf && loaded.model.animations.size > 0) {
+                    AnimationController(inst).apply {
+                        allowSameAnimation = true
+                        setAnimation("Idle", -1)
+                    }
+                } else {
+                    null
+                }
+                playerAnimControllers[uid] = ctrl
+                playerAnimNames[uid] = "Idle"
+                inst
+            } else {
+                playerInstances.getValue(uid)
+            }
+
+            val isGltf = playerIsGltf[uid] == true
+            val bob = if (isGltf) {
+                0f
+            } else if (target.moving) {
+                abs(sin(elapsed * 11f)) * 0.14f
+            } else {
+                sin(elapsed * 2.4f) * 0.03f
+            }
 
             val updated = target.copy(x = ix, y = bob, z = iz, yaw = iyaw)
             interpolatedPlayers[uid] = updated
 
-            val instance = playerInstances.getOrPut(uid) {
-                val style = AvatarStyle.byId(target.avatar)
-                val model = avatarModels.getOrPut(style.id) {
-                    track(factory.createCharacter(style.bodyColorHex, style.hatColorHex))
+            // Smooth skeletal Idle / Running_A switching for KayKit GLB heroes
+            playerAnimControllers[uid]?.let { ctrl ->
+                val desiredAnim = if (target.moving) "Running_A" else "Idle"
+                if (playerAnimNames[uid] != desiredAnim) {
+                    val hasClip = instance.model.getAnimation(desiredAnim) != null
+                    val clipName = when {
+                        hasClip -> desiredAnim
+                        target.moving && instance.model.getAnimation("Walking_A") != null -> "Walking_A"
+                        else -> "Idle"
+                    }
+                    runCatching {
+                        ctrl.animate(clipName, -1, 1.0f, null, 0.16f)
+                        playerAnimNames[uid] = desiredAnim
+                    }
                 }
-                ModelInstance(model)
+                ctrl.update(dt)
             }
+
             instance.transform.idt()
             instance.transform.setToTranslation(ix, bob, iz)
             instance.transform.rotate(Vector3.Y, iyaw)
+            if (isGltf) {
+                instance.transform.scale(1.08f, 1.08f, 1.08f)
+            }
+
+            playerShadowModel?.let { sModel ->
+                val sh = playerShadowInstances.getOrPut(uid) { ModelInstance(sModel) }
+                sh.transform.setToTranslation(ix, 0.05f, iz)
+            }
         }
     }
 
@@ -949,6 +1586,44 @@ class KesifAdasiGame(
             val dx = sin(elapsed * 0.11f + idx * 1.4f) * 3.0f
             val dy = cos(elapsed * 0.22f + idx) * 0.4f
             inst.transform.setToTranslation(base.x + dx, base.y + dy, base.z)
+        }
+
+        // Smoothly spin windmill canvas sails around local Z axis
+        windmillBladesInstance.transform.apply {
+            idt()
+            setToTranslation(IslandWorldData.WINDMILL_X, 6.85f, IslandWorldData.WINDMILL_Z + 1.92f)
+            rotate(Vector3.Z, (elapsed * 42f) % 360f)
+        }
+
+        // Gentle wave bobbing and rolling for coastal sailboats
+        sailboatInstances.forEach { sb ->
+            val bobY = OceanWaterShader.OCEAN_Y_LEVEL - 0.10f + sin(elapsed * 1.45f + sb.phase) * 0.12f
+            val roll = sin(elapsed * 1.1f + sb.phase) * 3.8f
+            val pitch = cos(elapsed * 0.9f + sb.phase * 1.3f) * 2.2f
+            sb.instance.transform.apply {
+                idt()
+                setToTranslation(sb.baseX, bobY, sb.baseZ)
+                rotate(Vector3.Y, sb.baseYaw)
+                rotate(Vector3.Z, roll)
+                rotate(Vector3.X, pitch)
+            }
+        }
+
+        // Gracefully orbiting seagulls with gentle flapping silhouette
+        seagullInstances.forEach { sg ->
+            val angle = elapsed * sg.speed + sg.phase
+            val gx = cos(angle) * sg.radius
+            val gz = sin(angle) * sg.radius
+            val gy = sg.height + sin(elapsed * 1.2f + sg.phase) * 0.9f
+            val yawDeg = Math.toDegrees(atan2(-sin(angle).toDouble(), cos(angle).toDouble())).toFloat()
+            val flapScaleY = 0.85f + sin(elapsed * 5.2f + sg.phase * 2f) * 0.65f
+            sg.instance.transform.apply {
+                idt()
+                setToTranslation(gx, gy, gz)
+                rotate(Vector3.Y, yawDeg)
+                rotate(Vector3.Z, 12f)
+                scale(1.1f, flapScaleY, 1.1f)
+            }
         }
 
         val targetGateY = if (meta.gateOpen) -2.8f else 2.2f
@@ -1027,6 +1702,112 @@ class KesifAdasiGame(
         }
     }
 
+    private fun renderMenuHeroPreview(dt: Float) {
+        val targetAvatarId = inputState.previewAvatarId.coerceIn(0, AvatarStyle.ALL.lastIndex)
+        val style = AvatarStyle.byId(targetAvatarId)
+        val actionRequested = inputState.consumePreviewAction()
+
+        // Rebuild cached preview instance only when the selected hero changes
+        if (previewHeroInstance == null || previewAvatarId != style.id) {
+            val loaded = assetLoader.loadCharacterOrFallback(style)
+            val inst = ModelInstance(loaded.model)
+            previewHeroInstance = inst
+            previewHeroIsGltf = loaded.isGltf
+            previewAvatarId = style.id
+            previewAnimController = if (loaded.isGltf && loaded.model.animations.size > 0) {
+                AnimationController(inst).apply {
+                    allowSameAnimation = true
+                }
+            } else {
+                null
+            }
+            previewPlayingAction = false
+            playPreviewFlourishOrIdle(inst, preferAction = true)
+        } else if (actionRequested) {
+            previewHeroInstance?.let { playPreviewFlourishOrIdle(it, preferAction = true) }
+        }
+
+        val heroInst = previewHeroInstance ?: return
+        previewAnimController?.let { ctrl ->
+            if (previewPlayingAction) {
+                previewAnimTimer -= dt
+                if (previewAnimTimer <= 0f) {
+                    previewPlayingAction = false
+                    playPreviewFlourishOrIdle(heroInst, preferAction = false)
+                }
+            }
+            runCatching { ctrl.update(dt) }
+        }
+
+        // Dynamic aspect-aware placement dead-center inside the MenuScreen left pane
+        val w = previewCamera.viewportWidth.coerceAtLeast(1f)
+        val h = previewCamera.viewportHeight.coerceAtLeast(1f)
+        val aspect = w / h
+        previewCamera.position.set(0f, 1.48f, 7.6f)
+        previewCamera.lookAt(0f, 1.02f, 0f)
+        previewCamera.up.set(Vector3.Y)
+        previewCamera.update()
+
+        val halfHeight = 7.6f * kotlin.math.tan(Math.toRadians(20.0)).toFloat()
+        val halfWidth = halfHeight * aspect
+        val heroX = -0.49f * halfWidth
+        val baseY = -0.34f
+        val heroYaw = 20f + sin(elapsed * 0.72f) * 26f
+        val bobY = if (previewHeroIsGltf) 0f else sin(elapsed * 2.6f) * 0.05f
+
+        previewPedestalInstance?.transform?.setToTranslation(heroX, baseY - 0.12f, 0f)
+        previewRingInstance?.transform?.apply {
+            idt()
+            setToTranslation(heroX, baseY - 0.19f, 0f)
+            rotate(Vector3.Y, (elapsed * 22f) % 360f)
+        }
+        // Tint pedestal glow ring to match selected hero's signature color
+        previewRingInstance?.materials?.firstOrNull()?.let { mat ->
+            val hex = style.bodyColorHex
+            val r = ((hex shr 16) and 0xFF) / 255f
+            val g = ((hex shr 8) and 0xFF) / 255f
+            val b = (hex and 0xFF) / 255f
+            mat.set(ColorAttribute.createDiffuse(r, g, b, 1f))
+        }
+        previewShadowInstance?.transform?.setToTranslation(heroX, baseY + 0.02f, 0f)
+
+        heroInst.transform.apply {
+            idt()
+            setToTranslation(heroX, baseY + bobY, 0f)
+            rotate(Vector3.Y, heroYaw)
+            if (previewHeroIsGltf) {
+                scale(1.12f, 1.12f, 1.12f)
+            } else {
+                scale(1.22f, 1.22f, 1.22f)
+            }
+        }
+
+        // Clear depth buffer so the animated hero stands crisply in front of the live orbiting island
+        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT)
+        modelBatch.begin(previewCamera)
+        previewPedestalInstance?.let { modelBatch.render(it, previewEnvironment) }
+        previewRingInstance?.let { modelBatch.render(it, previewEnvironment) }
+        previewShadowInstance?.let { modelBatch.render(it, previewEnvironment) }
+        modelBatch.render(heroInst, previewEnvironment)
+        modelBatch.end()
+    }
+
+    private fun playPreviewFlourishOrIdle(inst: ModelInstance, preferAction: Boolean) {
+        val ctrl = previewAnimController ?: return
+        val candidates = if (preferAction) {
+            listOf("Cheer", "Wave", "1H_Melee_Attack_Chop", "Spellcast_Shoot", "Running_A", "Idle", "Idle_Combat")
+        } else {
+            listOf("Idle", "Idle_Combat", "Walking_A")
+        }
+        val clip = candidates.firstOrNull { inst.model.getAnimation(it) != null } ?: return
+        val isAction = preferAction && clip != "Idle" && clip != "Idle_Combat"
+        previewPlayingAction = isAction
+        previewAnimTimer = if (isAction) 1.25f else 0f
+        runCatching {
+            ctrl.animate(clip, if (isAction) 1 else -1, 1.0f, null, 0.14f)
+        }
+    }
+
     private fun lerpAngle(a: Float, b: Float, t: Float): Float {
         var diff = (b - a) % 360f
         if (diff > 180f) diff -= 360f
@@ -1036,15 +1817,15 @@ class KesifAdasiGame(
 
     override fun dispose() {
         networkScope.cancel()
-        assetLoader.dispose()
-        skyDome.dispose()
-        oceanShader.dispose()
-        effects3D.dispose()
-        shadowLight?.dispose()
+        if (::assetLoader.isInitialized) assetLoader.dispose()
+        if (::skyDome.isInitialized) skyDome.dispose()
+        if (::oceanShader.isInitialized) oceanShader.dispose()
+        if (::effects3D.isInitialized) effects3D.dispose()
+        staticCache?.dispose()
+        staticCache = null
         disposableModels.forEach { runCatching { it.dispose() } }
         disposableModels.clear()
         if (::textures.isInitialized) textures.dispose()
         if (::modelBatch.isInitialized) modelBatch.dispose()
-        if (::shadowBatch.isInitialized) shadowBatch.dispose()
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -30,15 +31,16 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.network.ActionKind
 import com.example.network.PresetEmote
 import com.example.network.Role
 import com.example.network.VoiceChatUiState
@@ -71,7 +74,6 @@ fun GameHudOverlay(
     onToggleMic: () -> Unit,
     onToggleVoice: () -> Unit,
     onRequestMicPermission: () -> Unit,
-    onShareInvite: () -> Unit,
     onJoystickMove: (Float, Float) -> Unit,
     onCameraDrag: (Float) -> Unit,
     onActionPressed: () -> Unit,
@@ -82,7 +84,11 @@ fun GameHudOverlay(
     onOpenGuide: () -> Unit,
     onLeaveGame: () -> Unit,
     onPlayAgain: () -> Unit,
-    onCompleteAndExit: () -> Unit
+    onNextBossWave: () -> Unit = {},
+    onCompleteAndExit: () -> Unit,
+    onToggleDebug: () -> Unit = {},
+    onCopyDebugReport: () -> Unit = {},
+    onClearDebugLogs: () -> Unit = {}
 ) {
     val hud = state.hud
     val isHost = state.roomSnapshot?.meta?.hostUid == state.selfUid
@@ -91,13 +97,17 @@ fun GameHudOverlay(
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
 
-        // Fullscreen drag gesture layer for rotating third-person 3D camera
+        // Camera drag layer strictly on the right/upper viewport so bottom-left joystick NEVER spins the camera
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { _, dragAmount ->
-                        onCameraDrag(dragAmount)
+                .pointerInput(widthPx, heightPx) {
+                    detectHorizontalDragGestures { change, dragAmount ->
+                        val inJoystickZone = change.position.x < widthPx * 0.36f &&
+                            change.position.y > heightPx * 0.42f
+                        if (!inJoystickZone) {
+                            onCameraDrag(dragAmount)
+                        }
                     }
                 }
         )
@@ -157,51 +167,49 @@ fun GameHudOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 4 Crystals status pill
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = GlassDark,
-                        border = BorderStroke(2.dp, SunAmber.copy(alpha = 0.8f)),
-                        shadowElevation = 6.dp
+                    // Left group: 4 Crystals status pill + live Ping/FPS pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = GlassDark,
+                            border = BorderStroke(2.dp, SunAmber.copy(alpha = 0.8f)),
+                            shadowElevation = 6.dp
                         ) {
-                            val crystalEmojis = listOf("💚", "💙", "❤️", "💛")
-                            crystalEmojis.forEachIndexed { idx, icon ->
-                                val lit = (hud.crystalMask and (1 shl idx)) != 0
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                val crystalEmojis = listOf("💚", "💙", "❤️", "💛")
+                                crystalEmojis.forEachIndexed { idx, icon ->
+                                    val lit = (hud.crystalMask and (1 shl idx)) != 0
+                                    Text(
+                                        text = if (lit) icon else "▫️",
+                                        fontSize = 17.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (lit) icon else "▫️",
-                                    fontSize = 17.sp
+                                    text = "${hud.litCrystals}/4",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = SunAmber
                                 )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${hud.litCrystals}/4",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SunAmber
-                            )
                         }
+
+                        PingBadgePill(
+                            pingMs = state.pingMs,
+                            isCloudBackend = state.isCloudBackend,
+                            fps = hud.fps,
+                            debugActive = state.showDebugOverlay,
+                            onClick = onToggleDebug
+                        )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Room code + invite button
-                        if (state.roomCode.isNotEmpty()) {
-                            IconButton(
-                                onClick = onShareInvite,
-                                modifier = Modifier
-                                    .background(GlassDark, CircleShape)
-                                    .testTag("hud_invite_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Arkadaşını davet et",
-                                    tint = SunAmber
-                                )
-                            }
-                        }
 
                         IconButton(
                             onClick = onOpenGuide,
@@ -228,6 +236,89 @@ fun GameHudOverlay(
                                 tint = CloudCream
                             )
                         }
+                    }
+                }
+
+                // Shared Raid Boss HP bar when all 4 crystals are lit and the boss spawns
+                AnimatedVisibility(
+                    visible = hud.bossActive,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    val progress = if (hud.bossMaxHp > 0) {
+                        (hud.bossHp.toFloat() / hud.bossMaxHp.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = GlassDark,
+                        border = BorderStroke(2.dp, CoralBerry.copy(alpha = 0.9f)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .width(280.dp)
+                            .testTag("boss_hp_bar")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "💀 İskelet Lordu · Lv.${hud.bossWave}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    color = CloudCream
+                                )
+                                Text(
+                                    text = "${hud.bossHp}/${hud.bossMaxHp}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    color = SunAmber
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = CoralBerry,
+                                trackColor = Color(0x66FFFFFF),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(9.dp)
+                                    .clip(RoundedCornerShape(50))
+                            )
+                        }
+                    }
+                }
+
+                // Compact Hero HP & persistent Weapon/Armor gear pill
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = GlassDark,
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        color = if (hud.heroShieldActive) LagoonBlue else CloudCream.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "❤️ ${hud.heroHp}/${hud.heroMaxHp}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = if (hud.heroHp <= hud.heroMaxHp * 0.3f) CoralBerry else CloudCream
+                        )
+                        Text(
+                            text = "⚔️ Lv.${hud.heroGear.weaponLv}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = SunAmber
+                        )
+                        Text(
+                            text = "🛡️ Lv.${hud.heroGear.armorLv}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = if (hud.heroShieldActive) LagoonBlue else CloudCream
+                        )
                     }
                 }
 
@@ -268,14 +359,53 @@ fun GameHudOverlay(
                         }
                     }
                 }
+
+                // Brief combat damage/heal/crit toast feedback
+                AnimatedVisibility(
+                    visible = !hud.combatToastTr.isNullOrBlank(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = CoralBerry,
+                        border = BorderStroke(1.5.dp, SunAmber),
+                        shadowElevation = 6.dp
+                    ) {
+                        Text(
+                            text = hud.combatToastTr.orEmpty(),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            color = CloudCream,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
 
-            // BOTTOM LEFT: Virtual Joystick lifted cleanly into ergonomic landscape thumb zone
+            // Collapsible live Hata Ayıklama (Debug) panel in upper-left without blocking joystick/action button
+            AnimatedVisibility(
+                visible = state.showDebugOverlay,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 56.dp)
+            ) {
+                DebugOverlayPanel(
+                    state = state,
+                    voiceState = voiceState,
+                    onCopyReport = onCopyDebugReport,
+                    onClearLogs = onClearDebugLogs,
+                    onClose = onToggleDebug
+                )
+            }
+
+            // BOTTOM LEFT: Virtual Joystick with wide 176.dp invisible touch zone
             VirtualJoystick(
                 onMove = onJoystickMove,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 24.dp, bottom = 36.dp)
+                    .padding(start = 6.dp, bottom = 12.dp)
             )
 
             // BOTTOM CENTER: Preset phrase & emoji button + voice chat controls
@@ -373,6 +503,7 @@ fun GameHudOverlay(
             val buttonLabel = prompt?.buttonLabelTr ?: hud.activeRole.actionTr
             val canAct = prompt?.canPerform ?: false
             val buttonColor = when {
+                prompt?.kind == ActionKind.ATTACK -> CoralBerry
                 hud.dashActive -> SunAmber
                 canAct -> MeadowGreen
                 else -> hud.activeRole.composeColor
@@ -397,12 +528,15 @@ fun GameHudOverlay(
             onDismiss = onCloseQuickChat
         )
 
-        // Joyful Victory Celebration (zero losing screen!)
+        // Joyful Victory & Loot Celebration (zero losing screen!)
         if (hud.isCompleted) {
             CelebrationOverlay(
                 onPlayAgain = onPlayAgain,
+                onNextBossWave = onNextBossWave,
                 onBackToMenu = onCompleteAndExit,
-                isHost = isHost
+                isHost = isHost,
+                lastLoot = hud.lastLoot,
+                nextWave = hud.bossWave.coerceAtLeast(1) + 1
             )
         }
     }

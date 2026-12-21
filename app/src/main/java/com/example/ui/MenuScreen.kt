@@ -26,10 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,27 +74,27 @@ fun MenuScreen(
     state: AppUiState,
     onNicknameChange: (String) -> Unit,
     onSelectAvatar: (Int) -> Unit,
-    onCreateRoom: () -> Unit,
-    onOpenJoinDialog: () -> Unit,
-    onCloseJoinDialog: () -> Unit,
-    onJoinCodeChange: (String) -> Unit,
-    onConfirmJoin: () -> Unit,
+    onHeroPreviewTap: () -> Unit = {},
+    onPlayClick: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenUpdates: () -> Unit,
     updateState: UpdateUiState,
     onDismissError: () -> Unit
 ) {
+    val selectedAvatar = AvatarStyle.byId(state.avatarId)
+    val heroGear = state.heroGear
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle atmospheric gradient scrim so the live 3D island shines through clearly
+        // Lighter atmospheric scrim so the live orbiting island and left-side 3D hero pop vividly
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color(0x6612344D),
-                            Color(0x1812344D),
-                            Color(0x5512344D)
+                            Color(0x4212344D),
+                            Color(0x1412344D),
+                            Color(0x5212344D)
                         )
                     )
                 )
@@ -110,7 +108,7 @@ fun MenuScreen(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // LEFT PANE: Brand identity, status badges, guide & update controls
+            // LEFT PANE: Compact top header, clear center window for live animated 3D hero, bottom hero badge
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -118,110 +116,121 @@ fun MenuScreen(
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.Start
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (state.isCloudBackend) MeadowGreen else SunAmber,
-                        shadowElevation = 4.dp
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (state.isCloudBackend) "🟢 Canlı" else "🏝️ Deneme",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                            color = if (state.isCloudBackend) CloudCream else DeepLagoonInk,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
-                    }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (state.isCloudBackend) MeadowGreen else SunAmber,
+                            shadowElevation = 4.dp
+                        ) {
+                            Text(
+                                text = if (state.isCloudBackend) "🟢 Canlı" else "🏝️ Deneme",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = if (state.isCloudBackend) CloudCream else DeepLagoonInk,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
 
-                    val hasUpdate = updateState.availableRelease != null
-                    Surface(
-                        onClick = onOpenUpdates,
-                        shape = RoundedCornerShape(50),
-                        color = if (hasUpdate) SunAmber else GlassLight,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.testTag("menu_update_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        val hasUpdate = updateState.availableRelease != null
+                        Surface(
+                            onClick = onOpenUpdates,
+                            shape = RoundedCornerShape(50),
+                            color = if (hasUpdate) SunAmber else GlassLight,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.testTag("menu_update_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = stringResource(id = R.string.cd_update_button),
+                                    tint = DeepLagoonInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (hasUpdate) "Güncelle!" else "v${updateState.currentVersion}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    color = DeepLagoonInk
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onOpenGuide,
+                            modifier = Modifier
+                                .background(GlassLight, CircleShape)
+                                .testTag("menu_guide_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = stringResource(id = R.string.cd_update_button),
-                                tint = DeepLagoonInk,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (hasUpdate) "Güncelle!" else "v${updateState.currentVersion}",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                color = DeepLagoonInk
+                                imageVector = Icons.Rounded.HelpOutline,
+                                contentDescription = stringResource(id = R.string.cd_guide_button),
+                                tint = DeepLagoonInk
                             )
                         }
                     }
 
-                    IconButton(
-                        onClick = onOpenGuide,
-                        modifier = Modifier
-                            .background(GlassLight, CircleShape)
-                            .testTag("menu_guide_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.HelpOutline,
-                            contentDescription = stringResource(id = R.string.cd_guide_button),
-                            tint = DeepLagoonInk
-                        )
-                    }
-                }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.Start
-                ) {
                     Text(
                         text = "🏝️ ${stringResource(id = R.string.app_name)}",
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 42.sp),
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp),
                         color = CloudCream
                     )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xAA12344D)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.menu_subtitle),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = SunAmber,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
                 }
 
-                if (!state.isCloudBackend) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xB812344D)
-                    ) {
-                        Text(
-                            text = state.backendNotice
-                                ?: "Bu APK Firebase olmadan derlenmiş. Şimdilik 'Oda Aç' ile adayı dene!",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                            color = CloudCream,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                // Open unobstructed stage where the live animated 3D KayKit hero renders; tap to trigger action pose
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onHeroPreviewTap
                         )
-                    }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0x9912344D)
+                        .testTag("hero_preview_stage")
+                )
+
+                // Selected hero identity & live combat stats card anchored right beneath the 3D hero pedestal
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xCC12344D),
+                    border = BorderStroke(2.dp, selectedAvatar.bodyColor.copy(alpha = 0.85f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("selected_hero_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "2–4 Kişi Eşli 3B Macera · Sesli Sohbet Hazır",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                            color = CloudCream,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(selectedAvatar.bodyColor)
+                        ) {
+                            Text(text = selectedAvatar.emoji, fontSize = 19.sp)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${selectedAvatar.labelTr} · ${selectedAvatar.roleLabelTr}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                                color = CloudCream
+                            )
+                            Text(
+                                text = "⚔️ ${heroGear.totalAttack(selectedAvatar)}  ·  🛡️ ${heroGear.totalArmor(selectedAvatar)}  ·  ❤️ ${heroGear.totalMaxHp(selectedAvatar)}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = SunAmber
+                            )
+                        }
                     }
                 }
             }
@@ -266,11 +275,29 @@ fun MenuScreen(
                             .testTag("nickname_input")
                     )
 
-                    Text(
-                        text = stringResource(id = R.string.label_avatar),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                        color = DeepLagoonInk
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.label_avatar),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                            color = DeepLagoonInk
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFEAF4FA),
+                            border = BorderStroke(1.dp, LagoonBlue.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = "⚔️ Lv.${state.heroGear.weaponLv} · 🛡️ Lv.${state.heroGear.armorLv} · ❤️ Lv.${state.heroGear.vitalityLv}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = DeepLagoonInk,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -310,6 +337,14 @@ fun MenuScreen(
                                     ),
                                     color = DeepLagoonInk
                                 )
+                                Text(
+                                    text = avatar.roleLabelTr,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = Color(0xFF4B6B7D)
+                                )
                             }
                         }
                     }
@@ -334,143 +369,37 @@ fun MenuScreen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onCreateRoom,
-                            enabled = !state.isBusy,
-                            shape = RoundedCornerShape(20.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MeadowGreen,
-                                contentColor = CloudCream
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .testTag("create_room_button")
-                        ) {
-                            if (state.isBusy) {
-                                CircularProgressIndicator(
-                                    color = CloudCream,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(id = R.string.btn_create_room),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = onOpenJoinDialog,
-                            enabled = !state.isBusy,
-                            shape = RoundedCornerShape(20.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LagoonBlue,
-                                contentColor = CloudCream
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .testTag("join_room_open_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GroupAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(id = R.string.btn_join_room),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (state.showJoinDialog) {
-        Dialog(onDismissRequest = onCloseJoinDialog) {
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = CloudCream)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.btn_join_room),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = DeepLagoonInk
-                        )
-                        IconButton(onClick = onCloseJoinDialog) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Kapat",
-                                tint = DeepLagoonInk
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = state.joinCodeInput,
-                        onValueChange = onJoinCodeChange,
-                        placeholder = { Text(stringResource(id = R.string.label_join_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(20.dp),
-                        textStyle = MaterialTheme.typography.headlineMedium.copy(
-                            textAlign = TextAlign.Center,
-                            letterSpacing = 8.sp
+                    Button(
+                        onClick = onPlayClick,
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MeadowGreen,
+                            contentColor = CloudCream
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("join_code_input")
-                    )
-
-                    if (state.errorMessage != null) {
-                        Text(
-                            text = state.errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CoralBerry,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    Button(
-                        onClick = onConfirmJoin,
-                        enabled = state.joinCodeInput.length == 3 && !state.isBusy,
-                        shape = RoundedCornerShape(20.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("join_room_confirm_button")
+                            .height(58.dp)
+                            .testTag("play_open_rooms_button")
                     ) {
-                        Text(
-                            text = "Katıl!",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = CloudCream
-                        )
+                        if (state.isBusy) {
+                            CircularProgressIndicator(
+                                color = CloudCream,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(id = R.string.btn_play),
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
+                            )
+                        }
                     }
                 }
             }

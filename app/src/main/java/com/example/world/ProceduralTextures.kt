@@ -25,13 +25,13 @@ class ProceduralTextures {
     private val all = mutableListOf<Texture>()
 
     init {
-        grass = createTiled(buildGrassPixmap(512))
-        stone = createTiled(buildStonePixmap(512))
-        sand = createTiled(buildSandPixmap(512))
-        cliff = createTiled(buildCliffPixmap(512))
-        wood = createTiled(buildWoodPixmap(512))
-        foliage = createTiled(buildFoliagePixmap(256))
-        bark = createTiled(buildBarkPixmap(256))
+        grass = createTiled(buildGrassPixmap(128))
+        stone = createTiled(buildStonePixmap(128))
+        sand = createTiled(buildSandPixmap(128))
+        cliff = createTiled(buildCliffPixmap(128))
+        wood = createTiled(buildWoodPixmap(128))
+        foliage = createTiled(buildFoliagePixmap(64))
+        bark = createTiled(buildBarkPixmap(64))
     }
 
     private fun createTiled(pixmap: Pixmap): Texture {

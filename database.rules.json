@@ -3,7 +3,7 @@
     ".read": false,
     ".write": false,
     "rooms": {
-      ".read": false,
+      ".read": "auth != null",
       ".write": false,
       "$roomCode": {
         ".read": "auth != null",
@@ -54,6 +54,21 @@
           "expiresAt": {
             ".validate": "newData.isNumber()"
           },
+          "bossHp": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000"
+          },
+          "bossMaxHp": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000"
+          },
+          "bossWave": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+          },
+          "bossX": {
+            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+          },
+          "bossZ": {
+            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+          },
           "$other": {
             ".validate": false
           }
@@ -61,7 +76,7 @@
         "players": {
           ".read": "auth != null",
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || data.exists() || newData.parent().parent().child('meta/hostUid').val() === auth.uid || (root.child('rooms').child($roomCode).child('meta/playerCount').val() < 4 && root.child('rooms').child($roomCode).child('meta/status').val() === 'lobby'))",
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || data.exists() || newData.parent().parent().child('meta/hostUid').val() === auth.uid || (root.child('rooms').child($roomCode).child('meta/playerCount').val() < 4 && (root.child('rooms').child($roomCode).child('meta/status').val() === 'lobby' || root.child('rooms').child($roomCode).child('meta/status').val() === 'playing')))",
             ".validate": "newData.hasChildren(['uid', 'name', 'avatar', 'x', 'y', 'z', 'yaw', 'roleMask', 'ready', 't']) && newData.child('uid').val() === $uid",
             "uid": {
               ".validate": "newData.isString() && newData.val() === auth.uid"
@@ -116,10 +131,10 @@
             ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('rooms').child($roomCode).child('players').child(auth.uid).exists())",
             ".validate": "newData.hasChildren(['kind', 'target', 'ts'])",
             "kind": {
-              ".validate": "newData.isString() && (newData.val() === 'bridge' || newData.val() === 'calm' || newData.val() === 'puzzle' || newData.val() === 'crystal' || newData.val() === 'plate')"
+              ".validate": "newData.isString() && (newData.val() === 'bridge' || newData.val() === 'calm' || newData.val() === 'puzzle' || newData.val() === 'crystal' || newData.val() === 'plate' || newData.val() === 'attack')"
             },
             "target": {
-              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10"
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 250"
             },
             "ts": {
               ".validate": "newData.isNumber()"

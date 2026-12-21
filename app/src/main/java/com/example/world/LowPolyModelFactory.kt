@@ -750,4 +750,317 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
 
         return builder.end()
     }
+
+    /**
+     * Lush multi-canopy broadleaf oak tree giving natural silhouette variety alongside pines.
+     */
+    fun createOakTree(foliageHex: Long = 0xFF3DA35D): Model {
+        builder.begin()
+        val trunkMat = mat(0xFF9C6D46, specularStrength = 0.08f, texture = textures?.bark, uvScale = 1.6f)
+        val leafMain = mat(foliageHex, specularStrength = 0.14f, texture = textures?.foliage, uvScale = 1.8f)
+        val leafLight = mat(foliageHex, emissiveHex = 0xFF0E2916, specularStrength = 0.18f, texture = textures?.foliage, uvScale = 1.5f)
+
+        val trunk = builder.part("oakTrunk", GL20.GL_TRIANGLES, attrs, trunkMat)
+        trunk.setVertexTransform(Matrix4().setToTranslation(0f, 1.45f, 0f))
+        trunk.cylinder(0.62f, 2.9f, 0.85f, 8)
+
+        val root = builder.part("oakRoot", GL20.GL_TRIANGLES, attrs, trunkMat)
+        root.setVertexTransform(Matrix4().setToTranslation(0f, 0.25f, 0f))
+        root.cone(1.65f, 0.55f, 1.65f, 7)
+
+        val cMain = builder.part("oakC1", GL20.GL_TRIANGLES, attrs, leafMain)
+        cMain.setVertexTransform(Matrix4().setToTranslation(0f, 3.6f, 0f))
+        cMain.sphere(3.6f, 2.8f, 3.4f, 9, 7)
+
+        val cLeft = builder.part("oakC2", GL20.GL_TRIANGLES, attrs, leafLight)
+        cLeft.setVertexTransform(Matrix4().setToTranslation(-1.15f, 3.1f, 0.6f))
+        cLeft.sphere(2.3f, 2.0f, 2.2f, 8, 6)
+
+        val cRight = builder.part("oakC3", GL20.GL_TRIANGLES, attrs, leafMain)
+        cRight.setVertexTransform(Matrix4().setToTranslation(1.1f, 3.25f, -0.5f))
+        cRight.sphere(2.2f, 1.95f, 2.3f, 8, 6)
+
+        val cTop = builder.part("oakC4", GL20.GL_TRIANGLES, attrs, leafLight)
+        cTop.setVertexTransform(Matrix4().setToTranslation(0.15f, 4.7f, 0.1f))
+        cTop.sphere(2.2f, 1.65f, 2.1f, 8, 6)
+
+        return builder.end()
+    }
+
+    /**
+     * Cozy Mediterranean coastal cottage with plaster walls, stone base, timber framing,
+     * pitched tiled roof, chimney, arched wooden door, and glowing warm windows.
+     */
+    fun createCottage(roofHex: Long = 0xFFD95D39): Model {
+        builder.begin()
+        val stoneMat = mat(0xFFC8C2B5, specularStrength = 0.22f, texture = textures?.stone, uvScale = 2.0f)
+        val wallMat = mat(0xFFFFF8E8, specularStrength = 0.14f, shininess = 8f)
+        val timberMat = mat(0xFF7A5033, specularStrength = 0.16f, texture = textures?.bark, uvScale = 1.6f)
+        val roofMat = mat(roofHex, specularStrength = 0.25f, shininess = 18f)
+        val windowMat = mat(0xFFFFDE7A, emissiveHex = 0xFFFF9F1C, specularStrength = 0.9f, shininess = 60f)
+        val doorMat = mat(0xFF8C5A3C, specularStrength = 0.2f, texture = textures?.wood, uvScale = 1.5f)
+
+        val base = builder.part("ctBase", GL20.GL_TRIANGLES, attrs, stoneMat)
+        base.setVertexTransform(Matrix4().setToTranslation(0f, 0.35f, 0f))
+        base.box(4.6f, 0.7f, 3.8f)
+
+        val walls = builder.part("ctWall", GL20.GL_TRIANGLES, attrs, wallMat)
+        walls.setVertexTransform(Matrix4().setToTranslation(0f, 1.85f, 0f))
+        walls.box(4.2f, 2.4f, 3.4f)
+
+        // Timber corner posts
+        listOf(-2.12f to -1.72f, 2.12f to -1.72f, -2.12f to 1.72f, 2.12f to 1.72f).forEachIndexed { i, (px, pz) ->
+            val post = builder.part("ctPost$i", GL20.GL_TRIANGLES, attrs, timberMat)
+            post.setVertexTransform(Matrix4().setToTranslation(px, 1.85f, pz))
+            post.box(0.28f, 2.48f, 0.28f)
+        }
+
+        // Pitched gabled roof built from two angled slopes + ridge beam
+        val roofL = builder.part("ctRoofL", GL20.GL_TRIANGLES, attrs, roofMat)
+        roofL.setVertexTransform(Matrix4().setToTranslation(0f, 3.85f, -1.05f).rotate(Vector3.X, -34f))
+        roofL.box(5.0f, 0.32f, 2.95f)
+
+        val roofR = builder.part("ctRoofR", GL20.GL_TRIANGLES, attrs, roofMat)
+        roofR.setVertexTransform(Matrix4().setToTranslation(0f, 3.85f, 1.05f).rotate(Vector3.X, 34f))
+        roofR.box(5.0f, 0.32f, 2.95f)
+
+        val ridge = builder.part("ctRidge", GL20.GL_TRIANGLES, attrs, timberMat)
+        ridge.setVertexTransform(Matrix4().setToTranslation(0f, 4.72f, 0f))
+        ridge.box(5.12f, 0.28f, 0.34f)
+
+        // Stone chimney
+        val chimney = builder.part("ctChimney", GL20.GL_TRIANGLES, attrs, stoneMat)
+        chimney.setVertexTransform(Matrix4().setToTranslation(1.25f, 4.45f, -0.75f))
+        chimney.box(0.75f, 1.9f, 0.75f)
+        val chimCap = builder.part("ctChimCap", GL20.GL_TRIANGLES, attrs, roofMat)
+        chimCap.setVertexTransform(Matrix4().setToTranslation(1.25f, 5.45f, -0.75f))
+        chimCap.box(0.95f, 0.22f, 0.95f)
+
+        // Door & porch canopy
+        val door = builder.part("ctDoor", GL20.GL_TRIANGLES, attrs, doorMat)
+        door.setVertexTransform(Matrix4().setToTranslation(0f, 1.38f, 1.73f))
+        door.box(1.05f, 1.72f, 0.14f)
+        val canopy = builder.part("ctCanopy", GL20.GL_TRIANGLES, attrs, timberMat)
+        canopy.setVertexTransform(Matrix4().setToTranslation(0f, 2.38f, 2.02f).rotate(Vector3.X, 16f))
+        canopy.box(1.45f, 0.14f, 0.72f)
+
+        // Warm glowing windows on front, sides, and back
+        listOf(
+            Triple(-1.35f, 1.85f, 1.74f) to Triple(0.72f, 0.78f, 0.1f),
+            Triple(1.35f, 1.85f, 1.74f) to Triple(0.72f, 0.78f, 0.1f),
+            Triple(-2.14f, 1.85f, 0f) to Triple(0.1f, 0.78f, 0.85f),
+            Triple(2.14f, 1.85f, 0f) to Triple(0.1f, 0.78f, 0.85f)
+        ).forEachIndexed { i, (pos, sz) ->
+            val win = builder.part("ctWin$i", GL20.GL_TRIANGLES, attrs, windowMat)
+            win.setVertexTransform(Matrix4().setToTranslation(pos.first, pos.second, pos.third))
+            win.box(sz.first, sz.second, sz.third)
+        }
+
+        return builder.end()
+    }
+
+    /**
+     * Tapered stone-and-plaster coastal windmill tower (pairs with animated createWindmillBlades()).
+     */
+    fun createWindmillTower(): Model {
+        builder.begin()
+        val stoneMat = mat(0xFFBEB7AA, specularStrength = 0.24f, texture = textures?.stone, uvScale = 2.2f)
+        val plasterMat = mat(0xFFFAF3E0, specularStrength = 0.16f)
+        val roofMat = mat(0xFF2B6CB0, specularStrength = 0.3f, shininess = 22f)
+        val timberMat = mat(0xFF6F4E37, specularStrength = 0.15f, texture = textures?.bark, uvScale = 1.6f)
+        val windowMat = mat(0xFFFFDE7A, emissiveHex = 0xFFFF9F1C, specularStrength = 0.9f)
+
+        val base = builder.part("wmBase", GL20.GL_TRIANGLES, attrs, stoneMat)
+        base.setVertexTransform(Matrix4().setToTranslation(0f, 1.25f, 0f))
+        base.cylinder(3.9f, 2.5f, 4.6f, 10)
+
+        val body = builder.part("wmBody", GL20.GL_TRIANGLES, attrs, plasterMat)
+        body.setVertexTransform(Matrix4().setToTranslation(0f, 4.8f, 0f))
+        body.cylinder(2.6f, 4.8f, 3.8f, 10)
+
+        val trim = builder.part("wmTrim", GL20.GL_TRIANGLES, attrs, timberMat)
+        trim.setVertexTransform(Matrix4().setToTranslation(0f, 7.2f, 0f))
+        trim.cylinder(3.05f, 0.32f, 3.05f, 10)
+
+        val roof = builder.part("wmRoof", GL20.GL_TRIANGLES, attrs, roofMat)
+        roof.setVertexTransform(Matrix4().setToTranslation(0f, 8.6f, 0f))
+        roof.cone(3.35f, 2.7f, 3.35f, 10)
+
+        val door = builder.part("wmDoor", GL20.GL_TRIANGLES, attrs, timberMat)
+        door.setVertexTransform(Matrix4().setToTranslation(0f, 1.0f, 2.15f))
+        door.box(0.95f, 1.8f, 0.25f)
+
+        val win = builder.part("wmWin", GL20.GL_TRIANGLES, attrs, windowMat)
+        win.setVertexTransform(Matrix4().setToTranslation(0f, 4.5f, 1.65f))
+        win.box(0.65f, 0.85f, 0.22f)
+
+        return builder.end()
+    }
+
+    /**
+     * Four rotating wooden-and-canvas windmill sails spinning around local Z axis.
+     */
+    fun createWindmillBlades(): Model {
+        builder.begin()
+        val woodMat = mat(0xFF7A5033, specularStrength = 0.2f, texture = textures?.wood, uvScale = 1.6f)
+        val sailMat = mat(0xFFFFF8E7, specularStrength = 0.14f, shininess = 8f)
+
+        val hub = builder.part("wmHub", GL20.GL_TRIANGLES, attrs, woodMat)
+        hub.setVertexTransform(Matrix4().setToRotation(Vector3.X, 90f))
+        hub.cylinder(0.68f, 0.72f, 0.68f, 8)
+
+        for (i in 0 until 4) {
+            val angle = i * 90f
+            val arm = builder.part("wmArm$i", GL20.GL_TRIANGLES, attrs, woodMat)
+            arm.setVertexTransform(Matrix4().setToRotation(Vector3.Z, angle).translate(0f, 2.15f, 0.12f))
+            arm.box(0.22f, 4.3f, 0.16f)
+
+            val sail = builder.part("wmSail$i", GL20.GL_TRIANGLES, attrs, sailMat)
+            sail.setVertexTransform(Matrix4().setToRotation(Vector3.Z, angle).translate(0.55f, 2.55f, 0.18f))
+            sail.box(0.95f, 3.0f, 0.06f)
+        }
+
+        return builder.end()
+    }
+
+    /**
+     * Sturdy timber boat dock pier projecting into the turquoise lagoon.
+     */
+    fun createDockPier(): Model {
+        builder.begin()
+        val deckMat = mat(0xFFCFA072, specularStrength = 0.16f, texture = textures?.wood, uvScale = 2.2f)
+        val postMat = mat(0xFF7A5033, specularStrength = 0.12f, texture = textures?.bark, uvScale = 1.5f)
+        val capMat = mat(0xFFE0B450, specularStrength = 0.65f, shininess = 36f)
+
+        val deck = builder.part("dkDeck", GL20.GL_TRIANGLES, attrs, deckMat)
+        deck.setVertexTransform(Matrix4().setToTranslation(0f, -0.78f, 0f))
+        deck.box(6.6f, 0.34f, 3.0f)
+
+        listOf(-2.8f, 0f, 2.8f).forEachIndexed { idx, px ->
+            listOf(-1.25f, 1.25f).forEachIndexed { j, pz ->
+                val post = builder.part("dkP${idx}_$j", GL20.GL_TRIANGLES, attrs, postMat)
+                post.setVertexTransform(Matrix4().setToTranslation(px, -2.5f, pz))
+                post.cylinder(0.36f, 5.4f, 0.42f, 7)
+                if (idx == 0 || idx == 2) {
+                    val cap = builder.part("dkC${idx}_$j", GL20.GL_TRIANGLES, attrs, capMat)
+                    cap.setVertexTransform(Matrix4().setToTranslation(px, 0.22f, pz))
+                    cap.sphere(0.42f, 0.28f, 0.42f, 6, 4)
+                }
+            }
+        }
+        return builder.end()
+    }
+
+    /**
+     * Charming wooden sailboat with striped billowing sail floating in the turquoise lagoon.
+     */
+    fun createSailboat(sailStripeHex: Long = 0xFFE05A47): Model {
+        builder.begin()
+        val hullMat = mat(0xFF8C5A3C, specularStrength = 0.22f, texture = textures?.wood, uvScale = 1.8f)
+        val trimMat = mat(0xFFFFF8E8, specularStrength = 0.25f)
+        val mastMat = mat(0xFF6B4423, specularStrength = 0.14f, texture = textures?.bark, uvScale = 1.2f)
+        val sailMat = mat(0xFFFFFBF2, specularStrength = 0.16f)
+        val stripeMat = mat(sailStripeHex, specularStrength = 0.22f)
+
+        val hull = builder.part("sbHull", GL20.GL_TRIANGLES, attrs, hullMat)
+        hull.setVertexTransform(Matrix4().setToTranslation(0f, 0.3f, 0f))
+        hull.box(2.1f, 0.88f, 4.4f)
+
+        val bow = builder.part("sbBow", GL20.GL_TRIANGLES, attrs, hullMat)
+        bow.setVertexTransform(Matrix4().setToTranslation(0f, 0.38f, 2.75f).rotate(Vector3.X, 90f))
+        bow.cone(2.1f, 1.55f, 0.92f, 4)
+
+        val gunwale = builder.part("sbTrim", GL20.GL_TRIANGLES, attrs, trimMat)
+        gunwale.setVertexTransform(Matrix4().setToTranslation(0f, 0.78f, 0f))
+        gunwale.box(2.26f, 0.16f, 4.5f)
+
+        val mast = builder.part("sbMast", GL20.GL_TRIANGLES, attrs, mastMat)
+        mast.setVertexTransform(Matrix4().setToTranslation(0f, 2.85f, 0.15f))
+        mast.cylinder(0.18f, 4.8f, 0.24f, 7)
+
+        val mainSail = builder.part("sbSail", GL20.GL_TRIANGLES, attrs, sailMat)
+        mainSail.setVertexTransform(Matrix4().setToTranslation(0f, 3.2f, -0.35f).rotate(Vector3.Y, 90f))
+        mainSail.box(0.16f, 3.35f, 2.65f)
+
+        val stripe = builder.part("sbStripe", GL20.GL_TRIANGLES, attrs, stripeMat)
+        stripe.setVertexTransform(Matrix4().setToTranslation(0f, 3.2f, -0.35f).rotate(Vector3.Y, 90f))
+        stripe.box(0.22f, 0.68f, 2.68f)
+
+        val pennant = builder.part("sbFlag", GL20.GL_TRIANGLES, attrs, stripeMat)
+        pennant.setVertexTransform(Matrix4().setToTranslation(0f, 5.2f, -0.32f).rotate(Vector3.X, -90f))
+        pennant.cone(0.32f, 0.95f, 0.12f, 4)
+
+        return builder.end()
+    }
+
+    /**
+     * Cozy stone-ring campfire with warm glowing embers in the central plaza.
+     */
+    fun createCampfire(): Model {
+        builder.begin()
+        val rockMat = mat(0xFF9A9288, specularStrength = 0.2f, texture = textures?.cliff, uvScale = 1.4f)
+        val logMat = mat(0xFF6B4423, specularStrength = 0.1f, texture = textures?.bark, uvScale = 1.2f)
+        val flameOut = mat(0xFFFF6B35, emissiveHex = 0xFFFF5500, specularStrength = 0.9f)
+        val flameIn = mat(0xFFFFE066, emissiveHex = 0xFFFFB703, specularStrength = 1.0f)
+
+        for (i in 0 until 8) {
+            val ang = i * 45.0 * Math.PI / 180.0
+            val r = 0.92f
+            val st = builder.part("cfR$i", GL20.GL_TRIANGLES, attrs, rockMat)
+            st.setVertexTransform(Matrix4().setToTranslation(Math.cos(ang).toFloat() * r, 0.16f, Math.sin(ang).toFloat() * r))
+            st.sphere(0.46f, 0.34f, 0.44f, 6, 4)
+        }
+        val l1 = builder.part("cfL1", GL20.GL_TRIANGLES, attrs, logMat)
+        l1.setVertexTransform(Matrix4().setToTranslation(0f, 0.22f, 0f).rotate(Vector3.Y, 30f).rotate(Vector3.Z, 78f))
+        l1.cylinder(0.22f, 1.35f, 0.22f, 6)
+        val l2 = builder.part("cfL2", GL20.GL_TRIANGLES, attrs, logMat)
+        l2.setVertexTransform(Matrix4().setToTranslation(0f, 0.22f, 0f).rotate(Vector3.Y, -35f).rotate(Vector3.Z, -78f))
+        l2.cylinder(0.22f, 1.35f, 0.22f, 6)
+
+        val f1 = builder.part("cfF1", GL20.GL_TRIANGLES, attrs, flameOut)
+        f1.setVertexTransform(Matrix4().setToTranslation(0f, 0.72f, 0f))
+        f1.cone(0.88f, 1.15f, 0.88f, 6)
+        val f2 = builder.part("cfF2", GL20.GL_TRIANGLES, attrs, flameIn)
+        f2.setVertexTransform(Matrix4().setToTranslation(0f, 0.9f, 0f))
+        f2.cone(0.48f, 0.92f, 0.48f, 6)
+
+        return builder.end()
+    }
+
+    /**
+     * Wooden crossroads signpost pointing toward the 4 crystal islands.
+     */
+    fun createSignpost(): Model {
+        builder.begin()
+        val woodMat = mat(0xFF7A5033, specularStrength = 0.14f, texture = textures?.bark, uvScale = 1.5f)
+        val boardMat = mat(0xFFD9B382, specularStrength = 0.16f, texture = textures?.wood, uvScale = 1.6f)
+
+        val pole = builder.part("spPole", GL20.GL_TRIANGLES, attrs, woodMat)
+        pole.setVertexTransform(Matrix4().setToTranslation(0f, 1.25f, 0f))
+        pole.cylinder(0.24f, 2.5f, 0.28f, 7)
+
+        val b1 = builder.part("spB1", GL20.GL_TRIANGLES, attrs, boardMat)
+        b1.setVertexTransform(Matrix4().setToTranslation(-0.48f, 2.05f, 0f))
+        b1.box(1.15f, 0.34f, 0.1f)
+        val b2 = builder.part("spB2", GL20.GL_TRIANGLES, attrs, boardMat)
+        b2.setVertexTransform(Matrix4().setToTranslation(0.48f, 1.65f, 0.06f).rotate(Vector3.Y, 15f))
+        b2.box(1.15f, 0.34f, 0.1f)
+
+        return builder.end()
+    }
+
+    /**
+     * Lightweight stylized white seagull soaring high above the lagoon.
+     */
+    fun createSeagull(): Model {
+        builder.begin()
+        val whiteMat = mat(0xFFFFFFFF, emissiveHex = 0xFF334155, specularStrength = 0.2f)
+        val wL = builder.part("sgL", GL20.GL_TRIANGLES, attrs, whiteMat)
+        wL.setVertexTransform(Matrix4().setToTranslation(-0.55f, 0.08f, 0f).rotate(Vector3.Z, 18f))
+        wL.box(1.25f, 0.08f, 0.36f)
+        val wR = builder.part("sgR", GL20.GL_TRIANGLES, attrs, whiteMat)
+        wR.setVertexTransform(Matrix4().setToTranslation(0.55f, 0.08f, 0f).rotate(Vector3.Z, -18f))
+        wR.box(1.25f, 0.08f, 0.36f)
+        return builder.end()
+    }
 }

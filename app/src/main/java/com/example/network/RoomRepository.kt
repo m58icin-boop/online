@@ -13,6 +13,8 @@ interface RoomRepository {
 
     suspend fun joinRoom(roomCode: String, nickname: String, avatarId: Int): Result<String>
 
+    fun observeOpenRooms(): Flow<OpenRoomsResult>
+
     fun observeRoom(roomCode: String): Flow<RoomSnapshot?>
 
     suspend fun setReady(roomCode: String, ready: Boolean): Result<Unit>
@@ -40,4 +42,6 @@ interface RoomRepository {
     suspend fun leaveRoom(roomCode: String, currentSnapshot: RoomSnapshot?): Result<Unit>
 
     suspend fun completeAndDeleteRoom(roomCode: String): Result<Unit>
+
+    suspend fun measurePingMs(roomCode: String): Long? = null
 }

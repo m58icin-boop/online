@@ -90,16 +90,46 @@ class LocalPracticeRoomService(
         avatarId: Int
     ): Result<String> {
         val code = roomCode.trim()
-        if (!code.matches(Regex("^[0-9]{3}$"))) {
-            return Result.failure(IllegalArgumentException("Lütfen 3 haneli sayısal oda kodu gir."))
-        }
-        return Result.failure(
-            IllegalStateException(
-                initError
-                    ?: "Bu APK Firebase yapılandırması (google-services.json) olmadan derlenmiş. Şimdilik 'Oda Aç' ile adayı botla deneyebilirsin."
-            )
-        )
+        if (rooms.value.containsKey(code)) return Result.success(code)
+        return createRoom(nickname, avatarId)
     }
+
+    override fun observeOpenRooms(): Flow<OpenRoomsResult> =
+        rooms.map { current ->
+            val list = current.values.map { snap ->
+                val host = snap.players[snap.meta.hostUid]
+                OpenRoomInfo(
+                    roomId = snap.meta.code,
+                    roomName = "${host?.name ?: "Keşif"}'in Adası",
+                    hostUid = snap.meta.hostUid,
+                    hostName = host?.name ?: "Maviş",
+                    hostAvatar = host?.avatar ?: 0,
+                    playerCount = snap.players.size.coerceIn(1, 4),
+                    maxPlayers = 4,
+                    status = snap.meta.status,
+                    updatedAt = snap.meta.updatedAt
+                )
+            }
+            if (list.isEmpty()) {
+                OpenRoomsResult.Success(
+                    listOf(
+                        OpenRoomInfo(
+                            roomId = PRACTICE_ROOM_ID,
+                            roomName = "Deneme Adası (Botlu)",
+                            hostUid = BOT_UID_1,
+                            hostName = "Maviş",
+                            hostAvatar = 0,
+                            playerCount = 1,
+                            maxPlayers = 4,
+                            status = RoomStatus.LOBBY,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                )
+            } else {
+                OpenRoomsResult.Success(list)
+            }
+        }
 
     override fun observeRoom(roomCode: String): Flow<RoomSnapshot?> =
         rooms.map { it[roomCode] }
@@ -138,7 +168,12 @@ class LocalPracticeRoomService(
                         plateB = false,
                         plateLockUntil = 0L,
                         activeHintId = 1,
-                        updatedAt = now
+                        updatedAt = now,
+                        bossHp = 0,
+                        bossMaxHp = 0,
+                        bossWave = 0,
+                        bossX = 0f,
+                        bossZ = -4.5f
                     ),
                     players = updatedPlayers,
                     actions = emptyMap()
@@ -241,6 +276,8 @@ class LocalPracticeRoomService(
         rooms.value = rooms.value - roomCode
     }
 
+    override suspend fun measurePingMs(roomCode: String): Long = 0L
+
     private fun startBuddyBehavior(roomCode: String) {
         botJob?.cancel()
         botJob = scope.launch {
@@ -303,5 +340,6 @@ class LocalPracticeRoomService(
     companion object {
         const val LOCAL_UID = "local-player"
         const val BOT_UID_1 = "buddy-mavis"
+        const val PRACTICE_ROOM_ID = "000"
     }
 }

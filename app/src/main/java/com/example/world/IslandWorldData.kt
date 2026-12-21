@@ -1,6 +1,7 @@
 package com.example.world
 
 import com.example.network.ActionKind
+import com.example.network.AvatarStyle
 import com.example.network.PlayerNetState
 import com.example.network.Role
 import com.example.network.RoomMeta
@@ -65,6 +66,28 @@ data class PropPlacement(
     val scale: Float,
     val yaw: Float,
     val isTree: Boolean
+)
+
+data class CottagePlacement(
+    val x: Float,
+    val z: Float,
+    val yaw: Float,
+    val roofHex: Long
+)
+
+data class OakTreePlacement(
+    val x: Float,
+    val z: Float,
+    val scale: Float,
+    val yaw: Float,
+    val foliageHex: Long
+)
+
+data class SailboatPlacement(
+    val x: Float,
+    val z: Float,
+    val yaw: Float,
+    val stripeHex: Long
 )
 
 data class InteractPrompt(
@@ -187,6 +210,46 @@ object IslandWorldData {
     const val LIGHTHOUSE_X = 12.5f
     const val LIGHTHOUSE_Z = -12.5f
 
+    // Stylized coastal village landmarks framing the central hub without blocking paths
+    const val WINDMILL_X = -11.8f
+    const val WINDMILL_Z = 9.8f
+    const val DOCK_X = -19.6f
+    const val DOCK_Z = 12.6f
+    const val CAMPFIRE_X = -4.4f
+    const val CAMPFIRE_Z = -4.0f
+    const val SIGNPOST_X = 4.4f
+    const val SIGNPOST_Z = -4.2f
+
+    val cottages = listOf(
+        CottagePlacement(-11.6f, -8.4f, yaw = 36f, roofHex = 0xFFD95D39),
+        CottagePlacement(12.2f, 9.0f, yaw = -142f, roofHex = 0xFF2B6CB0)
+    )
+
+    val oakTrees = listOf(
+        // Central hub meadow canopy accents
+        OakTreePlacement(-8.4f, -11.8f, 1.05f, 20f, 0xFF3DA35D),
+        OakTreePlacement(8.2f, -11.6f, 0.98f, 140f, 0xFF52B788),
+        OakTreePlacement(-9.0f, 12.6f, 0.95f, 65f, 0xFF8CC152),
+        OakTreePlacement(8.8f, 12.6f, 1.02f, 210f, 0xFF3DA35D),
+        // West Emerald island
+        OakTreePlacement(-39.6f, 4.6f, 1.0f, 45f, 0xFF52B788),
+        OakTreePlacement(-31.8f, -5.0f, 0.88f, 180f, 0xFF8CC152),
+        // North Sapphire island
+        OakTreePlacement(-5.2f, -38.8f, 0.96f, 95f, 0xFF3DA35D),
+        OakTreePlacement(5.4f, -38.6f, 0.92f, 250f, 0xFF52B788),
+        // East Ruby island
+        OakTreePlacement(39.4f, 4.4f, 1.02f, 15f, 0xFF8CC152),
+        OakTreePlacement(32.6f, -5.2f, 0.90f, 120f, 0xFF3DA35D),
+        // South Gold island
+        OakTreePlacement(-5.4f, 38.6f, 1.0f, 70f, 0xFF8CC152),
+        OakTreePlacement(5.6f, 38.6f, 0.96f, 225f, 0xFF52B788)
+    )
+
+    val sailboats = listOf(
+        SailboatPlacement(-26.8f, 18.2f, yaw = 28f, stripeHex = 0xFFE05A47),
+        SailboatPlacement(24.5f, -20.5f, yaw = -145f, stripeHex = 0xFF2B6CB0)
+    )
+
     // Lush stylized pine trees & mossy rocks framing the enlarged islands without blocking paths
     val props = listOf(
         // Central hub perimeter groves
@@ -260,7 +323,7 @@ object IslandWorldData {
         PropPlacement(-10.2f, -4.4f, 1.1f, 20f, false),
         PropPlacement(10.4f, -4.6f, 1.2f, 110f, false),
         PropPlacement(-10.8f, 6.2f, 1.05f, 65f, false),
-        PropPlacement(10.2f, 7.8f, 1.15f, 200f, false),
+        PropPlacement(8.2f, 10.6f, 1.15f, 200f, false),
         PropPlacement(-4.6f, -10.8f, 1.0f, 50f, false),
         PropPlacement(4.8f, -10.6f, 1.05f, 165f, false),
         PropPlacement(-38.5f, -3.5f, 1.0f, 15f, false),
@@ -326,8 +389,33 @@ object IslandWorldData {
      */
     fun findNearestInteractable(
         player: PlayerNetState,
-        meta: RoomMeta
+        meta: RoomMeta,
+        heroStyle: AvatarStyle = AvatarStyle.byId(player.avatar)
     ): InteractPrompt {
+        // 0. Active Shared Raid Boss combat takes top priority once spawned!
+        if (meta.isBossActive) {
+            val dist = hypot(player.x - meta.bossX, player.z - meta.bossZ)
+            if (dist <= heroStyle.attackRange) {
+                return InteractPrompt(
+                    kind = ActionKind.ATTACK,
+                    targetId = 1,
+                    buttonLabelTr = heroStyle.skillNameTr,
+                    badgeEmoji = heroStyle.emoji,
+                    canPerform = true,
+                    helperHintTr = null
+                )
+            } else {
+                return InteractPrompt(
+                    kind = ActionKind.CRYSTAL,
+                    targetId = 9,
+                    buttonLabelTr = "Hızlı Adım",
+                    badgeEmoji = "⚡",
+                    canPerform = true,
+                    helperHintTr = "Merkezdeki İskelet Lordu'na yaklaş ve saldır! (${heroStyle.attackRange.toInt()}m menzil)"
+                )
+            }
+        }
+
         // 1. Nearby unbuilt bridges (generous shoreline reach!)
         bridges.forEach { bridge ->
             val isBuilt = (meta.bridgeMask and (1 shl bridge.id)) != 0
@@ -427,6 +515,7 @@ object IslandWorldData {
 
     fun findNextGuideTarget(meta: RoomMeta): GuideTarget? {
         return when {
+            meta.isBossActive -> GuideTarget(meta.bossX, meta.bossZ, "💀", 0xFFEF4444)
             meta.isAllCrystalsLit -> null
             (meta.bridgeMask and 0b001) == 0 -> GuideTarget(-21.5f, 0f, "🔨", 0xFFFFB703)
             (meta.crystalMask and 0b0001) == 0 -> GuideTarget(-36.5f, 0f, "💚", 0xFF2ECC71)
@@ -448,9 +537,10 @@ object IslandWorldData {
 
     fun hintTextById(hintId: Int, meta: RoomMeta): String {
         return when {
-            meta.isAllCrystalsLit -> "Tebrikler! 4 kristali de birlikte yaktınız! 🎉"
+            meta.isBossDefeated -> "Zafer! İskelet Lordu yenildi — yeni silah ve zırh kazandın! 🎉"
+            meta.isBossActive -> "Ortak Canavar çıktı! İskelet Lordu'nu birlikte yenip silah & zırh kazanın! 💀"
             hintId == 2 || (meta.bridgeMask and 0b001) == 0 ->
-                "İpucu: Batıdaki kırık köprünün yanına gidip 'Köprü Kur'a bas! 🔨"
+                "İpucu: Batıdaki köprüyü kur ve 4 kristali yakıp İskelet Lordu'nu çağır! 🔨"
             (meta.crystalMask and 0b0001) == 0 ->
                 "İpucu: Zümrüt Köprüsü hazır! Karşıya geçip yeşil kristali yak. ✨"
             (meta.bridgeMask and 0b010) == 0 ->

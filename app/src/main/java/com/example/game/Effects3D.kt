@@ -125,7 +125,7 @@ class Effects3D {
             BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.72f)
         )
         val moteModel = track(builder.createSphere(0.18f, 0.18f, 0.18f, 5, 4, moteMat, attrs))
-        repeat(28) { i ->
+        repeat(12) { i ->
             val angle = Random.nextFloat() * (2f * PI.toFloat())
             val radius = 3f + Random.nextFloat() * 24f
             val base = Vector3(cos(angle) * radius, 1.2f + Random.nextFloat() * 5.2f, sin(angle) * radius)
@@ -355,6 +355,6 @@ class Effects3D {
     }
 
     companion object {
-        private const val MAX_PARTICLES = 180
+        private const val MAX_PARTICLES = 64
     }
 }

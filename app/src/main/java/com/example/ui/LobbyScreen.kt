@@ -28,8 +28,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -75,17 +75,19 @@ fun LobbyScreen(
     onToggleMic: () -> Unit,
     onToggleVoice: () -> Unit,
     onRequestMicPermission: () -> Unit,
-    onShareInvite: () -> Unit,
     onToggleReady: () -> Unit,
     onStartGame: () -> Unit,
     onLeave: () -> Unit
 ) {
     val snapshot = state.roomSnapshot
     val players = snapshot?.players?.values?.sortedBy { it.uid }.orEmpty()
-    val isHost = snapshot?.meta?.hostUid == state.selfUid
+    val hostUid = snapshot?.meta?.hostUid
+    val isHost = hostUid == state.selfUid
+    val hostPlayer = players.firstOrNull { it.uid == hostUid }
+    val roomTitle = "${hostPlayer?.name ?: "Keşif"}'in Adası"
     val selfPlayer = players.firstOrNull { it.uid == state.selfUid }
     val roleMasks = RoleDistributor.assignRoleMasks(players.map { it.uid })
-    val canStart = isHost && players.size >= 2
+    val canStart = isHost && players.isNotEmpty()
 
     Box(
         modifier = Modifier
@@ -131,7 +133,7 @@ fun LobbyScreen(
                     }
                 }
 
-                // 3-digit Room Code Badge + 3-minute Countdown
+                // Public Open Room Header Card (no room code required!)
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = SunAmber),
@@ -141,65 +143,59 @@ fun LobbyScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp, horizontal = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(vertical = 14.dp, horizontal = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = DeepLagoonInk,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(id = R.string.label_open_room).uppercase(),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = DeepLagoonInk
+                            )
+                        }
                         Text(
-                            text = stringResource(id = R.string.label_room_code).uppercase(),
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                            color = DeepLagoonInk
+                            text = roomTitle,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+                            color = DeepLagoonInk,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
                         )
-                        Text(
-                            text = state.roomCode,
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontSize = 38.sp,
-                                letterSpacing = 10.sp
-                            ),
-                            color = DeepLagoonInk
-                        )
-                        val sec = state.remainingCodeSeconds.coerceAtLeast(0)
-                        val timerText = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (sec <= 30) CoralBerry else DeepLagoonInk.copy(alpha = 0.14f)
+                                color = MeadowGreen
                             ) {
                                 Text(
-                                    text = "⏳ $timerText",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                    color = if (sec <= 30) CloudCream else DeepLagoonInk,
+                                    text = "Açık Listede",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                    color = CloudCream,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
-                            Text(
-                                text = "${players.size}/4 oyuncu",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                color = DeepLagoonInk
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = onShareInvite,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DeepLagoonInk,
-                                contentColor = CloudCream
-                            ),
-                            modifier = Modifier.testTag("lobby_invite_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "Arkadaşını davet et",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Davet Gönder",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = DeepLagoonInk.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "👥 ${players.size}/4 oyuncu",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    color = DeepLagoonInk,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -396,9 +392,9 @@ fun LobbyScreen(
                 ) {
                     Text(
                         text = if (isHost && players.size < 2) {
-                            "Başlamak için en az 2 oyuncu gerekli. Kodu 3 dakika içinde arkadaşınla paylaş!"
+                            "İstersen hemen başlayabilirsin; diğer oyuncular açık odalar listesinden oyuna katılabilir!"
                         } else {
-                            "💡 4'ten az oyuncu varsa roller otomatik paylaşılır — her oyuncu birden fazla güç kullanabilir!"
+                            "💡 Her oyuncu tüm 4 gücü kullanabilir — köprü kurun, bulmacaları çözün ve kristalleri birlikte yakın!"
                         },
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = if (isHost && players.size < 2) SunAmber else CloudCream,
