@@ -41,6 +41,13 @@ class Effects3D {
         var rotY: Float = 0f
     )
 
+    private data class WarningRing(
+        val instance: ModelInstance,
+        val radius: Float,
+        var age: Float,
+        val duration: Float
+    )
+
     private val builder = ModelBuilder()
     private val attrs = VertexAttributes.Usage.Position.toLong()
     private val models = mutableListOf<Model>()
@@ -48,10 +55,12 @@ class Effects3D {
 
     private val sparkModel: Model
     private val ringModel: Model
+    private val warningModel: Model
     private val beamModels = mutableMapOf<Int, ModelInstance>()
     private val conduitModels = mutableMapOf<Int, ModelInstance>()
     private val fireflyInstances = mutableListOf<Triple<ModelInstance, Vector3, Float>>()
     private val shockwaves = mutableListOf<Triple<ModelInstance, Float, Float>>() // instance, age, maxAge
+    private val warningRings = mutableListOf<WarningRing>()
 
     private var ambientSpawnTimer = 0f
     private var trailTimer = 0f
@@ -76,6 +85,18 @@ class Effects3D {
                     ColorAttribute.createDiffuse(Color(0.95f, 0.9f, 0.4f, 0.7f)),
                     ColorAttribute.createEmissive(Color(1.0f, 0.85f, 0.35f, 1f)),
                     BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.65f)
+                ),
+                attrs
+            )
+        )
+
+        warningModel = track(
+            builder.createCylinder(
+                2f, 0.06f, 2f, 24,
+                Material(
+                    ColorAttribute.createDiffuse(Color(1f, 0.12f, 0.08f, 0.42f)),
+                    ColorAttribute.createEmissive(Color(1f, 0.12f, 0.08f, 0.7f)),
+                    BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.42f)
                 ),
                 attrs
             )
@@ -182,6 +203,14 @@ class Effects3D {
         }
         ringInst.transform.setToTranslation(x, 0.28f, z)
         shockwaves.add(Triple(ringInst, 0f, 0.75f))
+    }
+
+    fun spawnWarningCircle(x: Float, z: Float, radius: Float, duration: Float = 0.9f) {
+        val instance = ModelInstance(warningModel)
+        instance.transform.setToTranslation(x, 0.14f, z)
+        val safeRadius = radius.coerceAtLeast(0.5f)
+        instance.transform.scale(safeRadius, 1f, safeRadius)
+        warningRings.add(WarningRing(instance, safeRadius, 0f, duration.coerceAtLeast(0.1f)))
     }
 
     fun spawnSprintTrail(x: Float, y: Float, z: Float, colorHex: Long, dt: Float) {
@@ -320,6 +349,22 @@ class Effects3D {
             }
             i--
         }
+
+        val warningIterator = warningRings.iterator()
+        while (warningIterator.hasNext()) {
+            val warning = warningIterator.next()
+            warning.age += dt
+            if (warning.age >= warning.duration) {
+                warningIterator.remove()
+            } else {
+                val pulse = 0.94f + sin(warning.age * 20f) * 0.06f
+                val pos = Vector3()
+                warning.instance.transform.getTranslation(pos)
+                warning.instance.transform.idt()
+                warning.instance.transform.setToTranslation(pos.x, pos.y, pos.z)
+                warning.instance.transform.scale(warning.radius * pulse, 1f, warning.radius * pulse)
+            }
+        }
     }
 
     fun render(batch: ModelBatch, crystalMask: Int, elapsed: Float) {
@@ -344,6 +389,7 @@ class Effects3D {
 
         // Expanding shockwaves & particles
         shockwaves.forEach { (inst, _, _) -> batch.render(inst) }
+        warningRings.forEach { batch.render(it.instance) }
         particles.forEach { p -> batch.render(p.instance) }
     }
 
@@ -352,6 +398,7 @@ class Effects3D {
         models.clear()
         particles.clear()
         shockwaves.clear()
+        warningRings.clear()
     }
 
     companion object {

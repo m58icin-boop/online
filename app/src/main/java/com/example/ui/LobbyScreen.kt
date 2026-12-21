@@ -55,6 +55,7 @@ import com.example.network.PlayerNetState
 import com.example.network.Role
 import com.example.network.RoleDistributor
 import com.example.network.VoiceChatUiState
+import com.example.world.IslandWorldData
 import com.example.ui.theme.CloudCream
 import com.example.ui.theme.CoralBerry
 import com.example.ui.theme.DeepLagoonInk
@@ -77,6 +78,7 @@ fun LobbyScreen(
     onRequestMicPermission: () -> Unit,
     onToggleReady: () -> Unit,
     onStartGame: () -> Unit,
+    onSelectMap: (Int) -> Unit,
     onLeave: () -> Unit
 ) {
     val snapshot = state.roomSnapshot
@@ -274,6 +276,55 @@ fun LobbyScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xCC12344D)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (isHost) "Harita seç · ${IslandWorldData.mapOption(snapshot?.meta?.mapId ?: 0).nameTr}"
+                            else "Seçilen harita · ${IslandWorldData.mapOption(snapshot?.meta?.mapId ?: 0).nameTr}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CloudCream
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IslandWorldData.maps.forEach { map ->
+                                val selected = map.id == (snapshot?.meta?.mapId ?: 0)
+                                Surface(
+                                    onClick = { if (isHost) onSelectMap(map.id) },
+                                    enabled = isHost,
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) Color(map.accentHex) else DeepLagoonInk.copy(alpha = 0.52f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("lobby_map_${map.id}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = map.nameTr,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                                            color = CloudCream,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = IslandWorldData.mapOption(snapshot?.meta?.mapId ?: 0).descriptionTr,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            color = CloudCream.copy(alpha = 0.78f)
+                        )
                     }
                 }
 

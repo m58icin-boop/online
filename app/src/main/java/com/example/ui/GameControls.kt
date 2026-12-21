@@ -197,6 +197,45 @@ fun ActionRoleButton(
     }
 }
 
+@Composable
+fun ActiveSkillButton(
+    labelTr: String,
+    cooldownRemaining: Float,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ready = cooldownRemaining <= 0f
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) SunAmber else Color(0xAA537188),
+        border = BorderStroke(3.dp, CloudCream),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .size(82.dp)
+            .testTag("game_skill_button")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(text = "✨", fontSize = 23.sp)
+            Text(
+                text = if (ready) labelTr else "${cooldownRemaining.toInt() + 1} sn",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
+                color = CloudCream,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickChatSheet(

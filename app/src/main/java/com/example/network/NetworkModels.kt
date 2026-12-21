@@ -89,7 +89,14 @@ data class AvatarStyle(
     val attackCooldownSec: Float = 0.75f,
     val critChance: Float = 0.12f,
     val healOnAttack: Int = 0,
-    val damageMitigation: Float = 0f
+    val damageMitigation: Float = 0f,
+    val activeSkillNameTr: String,
+    val activeSkillCooldownSec: Float,
+    val activeSkillDamageMultiplier: Float,
+    val activeSkillRange: Float,
+    val activeSkillHeal: Int = 0,
+    val activeSkillShieldSec: Float = 0f,
+    val activeSkillDashSec: Float = 0f
 ) {
     val bodyColor: Color get() = Color(bodyColorHex)
     val hatColor: Color get() = Color(hatColorHex)
@@ -113,7 +120,12 @@ data class AvatarStyle(
                 attackRange = 5.2f,
                 attackCooldownSec = 0.75f,
                 critChance = 0.10f,
-                damageMitigation = 0.42f
+                damageMitigation = 0.42f,
+                activeSkillNameTr = "Kalkan Dalgası",
+                activeSkillCooldownSec = 10f,
+                activeSkillDamageMultiplier = 1.4f,
+                activeSkillRange = 8f,
+                activeSkillShieldSec = 4f
             ),
             AvatarStyle(
                 id = 1,
@@ -131,7 +143,11 @@ data class AvatarStyle(
                 baseAttack = 34,
                 attackRange = 5.5f,
                 attackCooldownSec = 0.90f,
-                critChance = 0.16f
+                critChance = 0.16f,
+                activeSkillNameTr = "Deprem Darbesi",
+                activeSkillCooldownSec = 8f,
+                activeSkillDamageMultiplier = 2.5f,
+                activeSkillRange = 8f
             ),
             AvatarStyle(
                 id = 2,
@@ -150,7 +166,12 @@ data class AvatarStyle(
                 attackRange = 12.0f,
                 attackCooldownSec = 0.85f,
                 critChance = 0.12f,
-                healOnAttack = 18
+                healOnAttack = 18,
+                activeSkillNameTr = "Yıldız Yağmuru",
+                activeSkillCooldownSec = 10f,
+                activeSkillDamageMultiplier = 1.75f,
+                activeSkillRange = 24f,
+                activeSkillHeal = 28
             ),
             AvatarStyle(
                 id = 3,
@@ -168,7 +189,12 @@ data class AvatarStyle(
                 baseAttack = 24,
                 attackRange = 5.0f,
                 attackCooldownSec = 0.55f,
-                critChance = 0.36f
+                critChance = 0.36f,
+                activeSkillNameTr = "Gölge Sıçrayışı",
+                activeSkillCooldownSec = 8f,
+                activeSkillDamageMultiplier = 1.6f,
+                activeSkillRange = 16f,
+                activeSkillDashSec = 2.4f
             ),
             AvatarStyle(
                 id = 4,
@@ -186,7 +212,11 @@ data class AvatarStyle(
                 baseAttack = 28,
                 attackRange = 13.0f,
                 attackCooldownSec = 0.72f,
-                critChance = 0.22f
+                critChance = 0.22f,
+                activeSkillNameTr = "Arbalet Yağmuru",
+                activeSkillCooldownSec = 9f,
+                activeSkillDamageMultiplier = 2.0f,
+                activeSkillRange = 28f
             )
         )
 
@@ -255,6 +285,7 @@ data class RoomMeta(
     val code: String = "",
     val hostUid: String = "",
     val status: RoomStatus = RoomStatus.LOBBY,
+    val mapId: Int = 0,
     val playerCount: Int = 0,
     val crystalMask: Int = 0,
     val bridgeMask: Int = 0,
@@ -270,7 +301,13 @@ data class RoomMeta(
     val bossMaxHp: Int = 0,
     val bossWave: Int = 0,
     val bossX: Float = 0f,
-    val bossZ: Float = -4.5f
+    val bossZ: Float = -4.5f,
+    val bossAttackId: Int = -1,
+    val bossAttackTs: Long = 0L,
+    val bossAttackX: Float = 0f,
+    val bossAttackZ: Float = -4.5f,
+    val bossAttackRadius: Float = 0f,
+    val bossAttackDamage: Int = 0
 ) {
     val litCrystalCount: Int get() = Integer.bitCount(crystalMask and 0b1111)
     val isAllCrystalsLit: Boolean get() = (crystalMask and 0b1111) == 0b1111

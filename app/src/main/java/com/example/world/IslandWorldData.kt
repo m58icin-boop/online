@@ -108,8 +108,59 @@ data class GuideTarget(
 
 object IslandWorldData {
 
+    data class MapOption(
+        val id: Int,
+        val nameTr: String,
+        val descriptionTr: String,
+        val accentHex: Long,
+        val scaleX: Float,
+        val scaleZ: Float,
+        val tintHex: Long,
+        val tintAmount: Float
+    )
+
+    val maps = listOf(
+        MapOption(0, "Zümrüt Ada", "Güneşli kıyılar ve yemyeşil yollar", 0xFF53C978, 1f, 1f, 0xFFFFFFFF, 0f),
+        MapOption(1, "Buzul Sırtı", "Geniş buz düzlükleri ve dar geçitler", 0xFF91D8F2, 1.14f, 0.88f, 0xFFB7E8F4, 0.48f),
+        MapOption(2, "Kızıl Krater", "Kızıl taşlar ve uzun lav kıyıları", 0xFFE86B3D, 0.88f, 1.14f, 0xFFB64C35, 0.52f)
+    )
+
+    @Volatile
+    private var activeMapValue = maps.first()
+
+    private data class Geometry(
+        val platforms: List<IslandPlatform>,
+        val bridges: List<BridgeSpot>,
+        val southWalkway: IslandPlatform,
+        val gateZ: Float,
+        val gateHalfWidth: Float,
+        val plateA: PressurePlateSpot,
+        val plateB: PressurePlateSpot,
+        val creatures: List<CreatureSpot>,
+        val puzzles: List<PuzzleSpot>,
+        val crystals: List<CrystalSpot>,
+        val lighthouseX: Float,
+        val lighthouseZ: Float,
+        val windmillX: Float,
+        val windmillZ: Float,
+        val dockX: Float,
+        val dockZ: Float,
+        val campfireX: Float,
+        val campfireZ: Float,
+        val signpostX: Float,
+        val signpostZ: Float,
+        val cottages: List<CottagePlacement>,
+        val oakTrees: List<OakTreePlacement>,
+        val sailboats: List<SailboatPlacement>,
+        val props: List<PropPlacement>,
+        val cloudPositions: List<Triple<Float, Float, Float>>,
+        val ruinPillars: List<PropPlacement>,
+        val flowerBushes: List<PropPlacement>,
+        val seaStacks: List<PropPlacement>
+    )
+
     // Expanded sunlit meadow hub + 4 distinct crystal islands (~2.3x total playable area)
-    val platforms = listOf(
+    private val basePlatforms = listOf(
         IslandPlatform("hub", 0f, 0f, 17.5f, 17.5f, 0xFF56C973),
         IslandPlatform("west_emerald", -35f, 0f, 9.5f, 9.5f, 0xFF43BE6B),
         IslandPlatform("north_sapphire", 0f, -35f, 9.8f, 9.5f, 0xFF4CC9F0),
@@ -118,7 +169,7 @@ object IslandWorldData {
     )
 
     // 3 wider wooden bridges spanning the 8.0-unit lagoon channels (buildable by ANY player)
-    val bridges = listOf(
+    private val baseBridges = listOf(
         BridgeSpot(
             id = 0,
             centerX = -21.5f,
@@ -149,27 +200,27 @@ object IslandWorldData {
     )
 
     // South walkway stays solid behind the Sun Gate
-    val southWalkway = IslandPlatform("south_walk", 0f, 21.5f, 3.2f, 4.6f, 0xFFE9C46A)
+    private val baseSouthWalkway = IslandPlatform("south_walk", 0f, 21.5f, 3.2f, 4.6f, 0xFFE9C46A)
 
     // Co-op Sun Gate opened by pressing Plate A and Plate B simultaneously
-    const val GATE_Z = 19.2f
-    const val GATE_HALF_WIDTH = 3.5f
+    private const val BASE_GATE_Z = 19.2f
+    private const val BASE_GATE_HALF_WIDTH = 3.5f
 
-    val plateA = PressurePlateSpot(id = 0, x = -5.5f, z = 13.5f, radius = 2.2f)
-    val plateB = PressurePlateSpot(id = 1, x = 5.5f, z = 13.5f, radius = 2.2f)
+    private val basePlateA = PressurePlateSpot(id = 0, x = -5.5f, z = 13.5f, radius = 2.2f)
+    private val basePlateB = PressurePlateSpot(id = 1, x = 5.5f, z = 13.5f, radius = 2.2f)
 
     // Grumpy woodland creature calmed by ANY player
-    val creatures = listOf(
+    private val baseCreatures = listOf(
         CreatureSpot(id = 0, x = 0f, z = -30.5f, nameTr = "Bulut Ayıcığı")
     )
 
     // Wisdom rune stone solved by ANY player
-    val puzzles = listOf(
+    private val basePuzzles = listOf(
         PuzzleSpot(id = 0, x = 30.5f, z = 0f, nameTr = "Bilgelik Taşı")
     )
 
     // 4 cooperative crystals to ignite together!
-    val crystals = listOf(
+    private val baseCrystals = listOf(
         CrystalSpot(
             id = 0,
             x = -36.5f,
@@ -207,25 +258,25 @@ object IslandWorldData {
     )
 
     // Scenic lighthouse landmark position on NE corner of central hub
-    const val LIGHTHOUSE_X = 12.5f
-    const val LIGHTHOUSE_Z = -12.5f
+    private const val BASE_LIGHTHOUSE_X = 12.5f
+    private const val BASE_LIGHTHOUSE_Z = -12.5f
 
     // Stylized coastal village landmarks framing the central hub without blocking paths
-    const val WINDMILL_X = -11.8f
-    const val WINDMILL_Z = 9.8f
-    const val DOCK_X = -19.6f
-    const val DOCK_Z = 12.6f
-    const val CAMPFIRE_X = -4.4f
-    const val CAMPFIRE_Z = -4.0f
-    const val SIGNPOST_X = 4.4f
-    const val SIGNPOST_Z = -4.2f
+    private const val BASE_WINDMILL_X = -11.8f
+    private const val BASE_WINDMILL_Z = 9.8f
+    private const val BASE_DOCK_X = -19.6f
+    private const val BASE_DOCK_Z = 12.6f
+    private const val BASE_CAMPFIRE_X = -4.4f
+    private const val BASE_CAMPFIRE_Z = -4.0f
+    private const val BASE_SIGNPOST_X = 4.4f
+    private const val BASE_SIGNPOST_Z = -4.2f
 
-    val cottages = listOf(
+    private val baseCottages = listOf(
         CottagePlacement(-11.6f, -8.4f, yaw = 36f, roofHex = 0xFFD95D39),
         CottagePlacement(12.2f, 9.0f, yaw = -142f, roofHex = 0xFF2B6CB0)
     )
 
-    val oakTrees = listOf(
+    private val baseOakTrees = listOf(
         // Central hub meadow canopy accents
         OakTreePlacement(-8.4f, -11.8f, 1.05f, 20f, 0xFF3DA35D),
         OakTreePlacement(8.2f, -11.6f, 0.98f, 140f, 0xFF52B788),
@@ -245,13 +296,13 @@ object IslandWorldData {
         OakTreePlacement(5.6f, 38.6f, 0.96f, 225f, 0xFF52B788)
     )
 
-    val sailboats = listOf(
+    private val baseSailboats = listOf(
         SailboatPlacement(-26.8f, 18.2f, yaw = 28f, stripeHex = 0xFFE05A47),
         SailboatPlacement(24.5f, -20.5f, yaw = -145f, stripeHex = 0xFF2B6CB0)
     )
 
     // Lush stylized pine trees & mossy rocks framing the enlarged islands without blocking paths
-    val props = listOf(
+    private val baseProps = listOf(
         // Central hub perimeter groves
         PropPlacement(-13.2f, -12.6f, 1.35f, 12f, true),
         PropPlacement(-10.2f, -14.2f, 1.05f, 65f, true),
@@ -293,7 +344,7 @@ object IslandWorldData {
         PropPlacement(6.8f, 29.2f, 0.85f, 55f, false)
     )
 
-    val cloudPositions = listOf(
+    private val baseCloudPositions = listOf(
         Triple(-44f, 21f, -34f),
         Triple(42f, 23f, -36f),
         Triple(-36f, 22f, 42f),
@@ -307,7 +358,7 @@ object IslandWorldData {
     )
 
     // Ancient carved ruin pillars framing the grand plaza & crystal shrines
-    val ruinPillars = listOf(
+    private val baseRuinPillars = listOf(
         PropPlacement(-7.6f, -7.6f, 1.15f, 15f, false),
         PropPlacement(7.6f, -7.6f, 1.05f, 75f, false),
         PropPlacement(-7.6f, 7.6f, 1.1f, 130f, false),
@@ -319,7 +370,7 @@ object IslandWorldData {
     )
 
     // Lush flowering shrubs adding warm color contrast across the expanded meadows
-    val flowerBushes = listOf(
+    private val baseFlowerBushes = listOf(
         PropPlacement(-10.2f, -4.4f, 1.1f, 20f, false),
         PropPlacement(10.4f, -4.6f, 1.2f, 110f, false),
         PropPlacement(-10.8f, 6.2f, 1.05f, 65f, false),
@@ -338,7 +389,7 @@ object IslandWorldData {
     )
 
     // 12 distant scenic sea-stacks framing the wide turquoise lagoon horizon
-    val seaStacks = listOf(
+    private val baseSeaStacks = listOf(
         PropPlacement(-64f, -48f, 1.75f, 25f, true),
         PropPlacement(-56f, 50f, 1.55f, 115f, true),
         PropPlacement(62f, -50f, 1.85f, 70f, true),
@@ -352,6 +403,141 @@ object IslandWorldData {
         PropPlacement(-66f, -14f, 1.35f, 180f, true),
         PropPlacement(68f, 18f, 1.4f, 15f, true)
     )
+
+    private var activeGeometry = buildGeometry(activeMapValue)
+
+    val activeMap: MapOption get() = activeMapValue
+    val platforms: List<IslandPlatform> get() = activeGeometry.platforms
+    val bridges: List<BridgeSpot> get() = activeGeometry.bridges
+    val southWalkway: IslandPlatform get() = activeGeometry.southWalkway
+    val GATE_Z: Float get() = activeGeometry.gateZ
+    val GATE_HALF_WIDTH: Float get() = activeGeometry.gateHalfWidth
+    val plateA: PressurePlateSpot get() = activeGeometry.plateA
+    val plateB: PressurePlateSpot get() = activeGeometry.plateB
+    val creatures: List<CreatureSpot> get() = activeGeometry.creatures
+    val puzzles: List<PuzzleSpot> get() = activeGeometry.puzzles
+    val crystals: List<CrystalSpot> get() = activeGeometry.crystals
+    val LIGHTHOUSE_X: Float get() = activeGeometry.lighthouseX
+    val LIGHTHOUSE_Z: Float get() = activeGeometry.lighthouseZ
+    val WINDMILL_X: Float get() = activeGeometry.windmillX
+    val WINDMILL_Z: Float get() = activeGeometry.windmillZ
+    val DOCK_X: Float get() = activeGeometry.dockX
+    val DOCK_Z: Float get() = activeGeometry.dockZ
+    val CAMPFIRE_X: Float get() = activeGeometry.campfireX
+    val CAMPFIRE_Z: Float get() = activeGeometry.campfireZ
+    val SIGNPOST_X: Float get() = activeGeometry.signpostX
+    val SIGNPOST_Z: Float get() = activeGeometry.signpostZ
+    val cottages: List<CottagePlacement> get() = activeGeometry.cottages
+    val oakTrees: List<OakTreePlacement> get() = activeGeometry.oakTrees
+    val sailboats: List<SailboatPlacement> get() = activeGeometry.sailboats
+    val props: List<PropPlacement> get() = activeGeometry.props
+    val cloudPositions: List<Triple<Float, Float, Float>> get() = activeGeometry.cloudPositions
+    val ruinPillars: List<PropPlacement> get() = activeGeometry.ruinPillars
+    val flowerBushes: List<PropPlacement> get() = activeGeometry.flowerBushes
+    val seaStacks: List<PropPlacement> get() = activeGeometry.seaStacks
+
+    fun mapOption(id: Int): MapOption = maps.firstOrNull { it.id == id } ?: maps.first()
+
+    fun selectMap(id: Int) {
+        val selected = mapOption(id)
+        if (selected.id == activeMapValue.id) return
+        activeMapValue = selected
+        activeGeometry = buildGeometry(selected)
+    }
+
+    private fun buildGeometry(map: MapOption): Geometry {
+        fun point(x: Float, z: Float) = x * map.scaleX to z * map.scaleZ
+        fun tint(color: Long) = tintHex(color, map.tintHex, map.tintAmount)
+        fun prop(item: PropPlacement) = item.copy(x = item.x * map.scaleX, z = item.z * map.scaleZ)
+        val scale = kotlin.math.sqrt(map.scaleX * map.scaleZ)
+        val additionalProps = when (map.id) {
+            1 -> listOf(
+                PropPlacement(-17f, -8f, 1.35f, 15f, false),
+                PropPlacement(17f, -8f, 1.25f, 60f, false),
+                PropPlacement(-17f, 8f, 1.3f, 115f, false),
+                PropPlacement(17f, 8f, 1.4f, 205f, false)
+            )
+            2 -> listOf(
+                PropPlacement(-18f, -5f, 1.45f, 20f, false),
+                PropPlacement(18f, -5f, 1.3f, 80f, false),
+                PropPlacement(-18f, 5f, 1.35f, 150f, false),
+                PropPlacement(18f, 5f, 1.5f, 240f, false)
+            )
+            else -> emptyList()
+        }
+        val mapProps = (baseProps + additionalProps).map { item ->
+            val themed = if (map.id == 0) item else item.copy(isTree = false)
+            prop(themed)
+        }
+
+        return Geometry(
+            platforms = basePlatforms.map { p ->
+                val (x, z) = point(p.centerX, p.centerZ)
+                p.copy(
+                    centerX = x,
+                    centerZ = z,
+                    halfWidth = p.halfWidth * map.scaleX,
+                    halfDepth = p.halfDepth * map.scaleZ,
+                    colorHex = tint(p.colorHex)
+                )
+            },
+            bridges = baseBridges.map { bridge ->
+                val (x, z) = point(bridge.centerX, bridge.centerZ)
+                bridge.copy(
+                    centerX = x,
+                    centerZ = z,
+                    halfWidth = bridge.halfWidth * map.scaleX,
+                    halfDepth = bridge.halfDepth * map.scaleZ
+                )
+            },
+            southWalkway = baseSouthWalkway.let { walkway ->
+                val (x, z) = point(walkway.centerX, walkway.centerZ)
+                walkway.copy(
+                    centerX = x,
+                    centerZ = z,
+                    halfWidth = walkway.halfWidth * map.scaleX,
+                    halfDepth = walkway.halfDepth * map.scaleZ,
+                    colorHex = tint(walkway.colorHex)
+                )
+            },
+            gateZ = BASE_GATE_Z * map.scaleZ,
+            gateHalfWidth = BASE_GATE_HALF_WIDTH * map.scaleX,
+            plateA = basePlateA.let { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, radius = it.radius * scale) },
+            plateB = basePlateB.let { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, radius = it.radius * scale) },
+            creatures = baseCreatures.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
+            puzzles = basePuzzles.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
+            crystals = baseCrystals.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
+            lighthouseX = BASE_LIGHTHOUSE_X * map.scaleX,
+            lighthouseZ = BASE_LIGHTHOUSE_Z * map.scaleZ,
+            windmillX = BASE_WINDMILL_X * map.scaleX,
+            windmillZ = BASE_WINDMILL_Z * map.scaleZ,
+            dockX = BASE_DOCK_X * map.scaleX,
+            dockZ = BASE_DOCK_Z * map.scaleZ,
+            campfireX = BASE_CAMPFIRE_X * map.scaleX,
+            campfireZ = BASE_CAMPFIRE_Z * map.scaleZ,
+            signpostX = BASE_SIGNPOST_X * map.scaleX,
+            signpostZ = BASE_SIGNPOST_Z * map.scaleZ,
+            cottages = baseCottages.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, roofHex = tint(it.roofHex)) },
+            oakTrees = baseOakTrees.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, foliageHex = tint(it.foliageHex)) },
+            sailboats = baseSailboats.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, stripeHex = tint(it.stripeHex)) },
+            props = mapProps,
+            cloudPositions = baseCloudPositions.map { Triple(it.first * map.scaleX, it.second, it.third * map.scaleZ) },
+            ruinPillars = baseRuinPillars.map(::prop),
+            flowerBushes = baseFlowerBushes.map(::prop),
+            seaStacks = baseSeaStacks.map(::prop)
+        )
+    }
+
+    private fun tintHex(base: Long, tint: Long, amount: Float): Long {
+        if (amount <= 0f) return base
+        fun channel(shift: Int): Long {
+            val original = (base shr shift) and 0xFF
+            val target = (tint shr shift) and 0xFF
+            return (original + ((target - original) * amount).toLong()).coerceIn(0L, 255L)
+        }
+        return (channel(24) shl 24) or (channel(16) shl 16) or
+            (channel(8) shl 8) or channel(0)
+    }
 
     fun isWalkable(x: Float, z: Float, bridgeMask: Int, gateOpen: Boolean): Boolean {
         val margin = 0.45f

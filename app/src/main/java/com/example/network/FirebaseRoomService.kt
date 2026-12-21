@@ -301,7 +301,13 @@ class FirebaseRoomService(
                 bossMaxHp = 0,
                 bossWave = 0,
                 bossX = 0f,
-                bossZ = -4.5f
+                bossZ = -4.5f,
+                bossAttackId = -1,
+                bossAttackTs = 0L,
+                bossAttackX = 0f,
+                bossAttackZ = -4.5f,
+                bossAttackRadius = 0f,
+                bossAttackDamage = 0
             )
             // Update own roleMask immediately; other players pick up deterministic assignment
             // via host meta update + ordered player list inside KesifAdasiGame.
@@ -475,6 +481,7 @@ class FirebaseRoomService(
         "code" to m.code,
         "hostUid" to m.hostUid,
         "status" to m.status.wire,
+        "mapId" to m.mapId.coerceIn(0, 2),
         "playerCount" to m.playerCount.coerceIn(0, 4),
         "crystalMask" to m.crystalMask.coerceIn(0, 15),
         "bridgeMask" to m.bridgeMask.coerceIn(0, 15),
@@ -490,13 +497,20 @@ class FirebaseRoomService(
         "bossMaxHp" to m.bossMaxHp.coerceIn(0, 10000),
         "bossWave" to m.bossWave.coerceIn(0, 99),
         "bossX" to round2(m.bossX.coerceIn(-20f, 20f)),
-        "bossZ" to round2(m.bossZ.coerceIn(-20f, 20f))
+        "bossZ" to round2(m.bossZ.coerceIn(-20f, 20f)),
+        "bossAttackId" to m.bossAttackId.coerceIn(-1, 2),
+        "bossAttackTs" to m.bossAttackTs,
+        "bossAttackX" to round2(m.bossAttackX.coerceIn(-20f, 20f)),
+        "bossAttackZ" to round2(m.bossAttackZ.coerceIn(-20f, 20f)),
+        "bossAttackRadius" to round2(m.bossAttackRadius.coerceIn(0f, 12f)),
+        "bossAttackDamage" to m.bossAttackDamage.coerceIn(0, 500)
     )
 
     private fun parseMeta(snap: DataSnapshot): RoomMeta = RoomMeta(
         code = snap.child("code").getValue(String::class.java).orEmpty(),
         hostUid = snap.child("hostUid").getValue(String::class.java).orEmpty(),
         status = RoomStatus.fromWire(snap.child("status").getValue(String::class.java)),
+        mapId = (snap.child("mapId").getValue(Long::class.java) ?: 0L).toInt().coerceIn(0, 2),
         playerCount = (snap.child("playerCount").getValue(Long::class.java) ?: 0L).toInt(),
         crystalMask = (snap.child("crystalMask").getValue(Long::class.java) ?: 0L).toInt(),
         bridgeMask = (snap.child("bridgeMask").getValue(Long::class.java) ?: 0L).toInt(),
@@ -512,7 +526,13 @@ class FirebaseRoomService(
         bossMaxHp = (snap.child("bossMaxHp").getValue(Long::class.java) ?: 0L).toInt(),
         bossWave = (snap.child("bossWave").getValue(Long::class.java) ?: 0L).toInt(),
         bossX = readFloat(snap, "bossX"),
-        bossZ = if (snap.child("bossZ").exists()) readFloat(snap, "bossZ") else -4.5f
+        bossZ = if (snap.child("bossZ").exists()) readFloat(snap, "bossZ") else -4.5f,
+        bossAttackId = (snap.child("bossAttackId").getValue(Long::class.java) ?: -1L).toInt().coerceIn(-1, 2),
+        bossAttackTs = snap.child("bossAttackTs").getValue(Long::class.java) ?: 0L,
+        bossAttackX = readFloat(snap, "bossAttackX"),
+        bossAttackZ = if (snap.child("bossAttackZ").exists()) readFloat(snap, "bossAttackZ") else -4.5f,
+        bossAttackRadius = readFloat(snap, "bossAttackRadius").coerceIn(0f, 12f),
+        bossAttackDamage = (snap.child("bossAttackDamage").getValue(Long::class.java) ?: 0L).toInt().coerceIn(0, 500)
     )
 
     private fun parsePlayer(snap: DataSnapshot): PlayerNetState = PlayerNetState(

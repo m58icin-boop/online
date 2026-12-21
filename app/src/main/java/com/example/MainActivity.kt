@@ -347,9 +347,17 @@ private fun KesifAdasiRoot(
         }
     }
 
-    LaunchedEffect(state.screen, state.roomCode, state.selfUid, state.nickname, state.avatarId) {
+    LaunchedEffect(
+        state.screen,
+        state.roomCode,
+        state.selfUid,
+        state.nickname,
+        state.avatarId,
+        state.roomSnapshot?.meta?.mapId
+    ) {
         viewModel.gameInput.showHeroPreview = (state.screen == AppScreen.MENU)
         viewModel.gameInput.previewAvatarId = state.avatarId
+        viewModel.gameInput.selectedMapId = state.roomSnapshot?.meta?.mapId ?: 0
         onSessionChanged(
             state.screen == AppScreen.PLAYING,
             state.roomCode,
@@ -419,6 +427,7 @@ private fun KesifAdasiRoot(
                 onRequestMicPermission = { onRequestMicPermission(false) },
                 onToggleReady = viewModel::toggleReady,
                 onStartGame = viewModel::startGame,
+                onSelectMap = viewModel::selectMap,
                 onLeave = { viewModel.finishAndReturnToMenu(deleteRoom = false) }
             )
         }
@@ -440,6 +449,7 @@ private fun KesifAdasiRoot(
                 onJoystickMove = { x, y -> viewModel.gameInput.setJoystick(x, y) },
                 onCameraDrag = { dx -> viewModel.gameInput.addCameraDrag(dx) },
                 onActionPressed = { viewModel.gameInput.triggerAction() },
+                onSkillPressed = { viewModel.gameInput.triggerSkill() },
                 onSelectRole = viewModel::selectRole,
                 onOpenQuickChat = { viewModel.toggleQuickChat(true) },
                 onCloseQuickChat = { viewModel.toggleQuickChat(false) },

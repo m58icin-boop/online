@@ -106,6 +106,7 @@ class KesifAdasiGame(
             optimisticUntilMs = 0L
             localHeroHp = inputState.heroGear.totalMaxHp(AvatarStyle.byId(initialAvatarId))
             attackCooldownTimer = 0f
+            activeSkillCooldownTimer = 0f
             shieldTimer = 0f
             selfAttackAnimTimer = 0f
             selfHitAnimTimer = 0f
@@ -113,7 +114,8 @@ class KesifAdasiGame(
             footstepTimer = 0f
             combatToastTr = null
             combatToastTimer = 0f
-            bossSlamTimer = 2.5f
+            lastBossAttackTs = 0L
+            bossWarningTimer = 0f
             bossAnimName = "Idle_Combat"
             lastActionProcessedTs.clear()
             lastSyncedMeta = RoomMeta()
@@ -144,6 +146,7 @@ class KesifAdasiGame(
     private var useStaticCache: Boolean = false
     private var staticCacheBuilt: Boolean = false
     private var worldReady: Boolean = false
+    private var builtMapId: Int = 0
     private var startupFrames: Int = 0
     private val cloudInstances = mutableListOf<Pair<ModelInstance, Vector3>>()
     private var activeCrystalLight: PointLight? = null
@@ -214,8 +217,9 @@ class KesifAdasiGame(
     private var bossRenderX: Float = 0f
     private var bossRenderZ: Float = -4.5f
     private var bossRenderYaw: Float = 0f
-    private var bossSlamTimer: Float = 2.5f
     private var bossAttackAnimTimer: Float = 0f
+    private var lastBossAttackTs: Long = 0L
+    private var bossWarningTimer: Float = 0f
     private var prevBossWave: Int = 0
     private var lastLootedWave: Int = 0
     private var lastLootSummary: LootSummary? = null
@@ -223,6 +227,7 @@ class KesifAdasiGame(
     // Local hero RPG combat state
     private var localHeroHp: Int = 145
     private var attackCooldownTimer: Float = 0f
+    private var activeSkillCooldownTimer: Float = 0f
     private var shieldTimer: Float = 0f
     private var selfAttackAnimTimer: Float = 0f
     private var selfHitAnimTimer: Float = 0f
@@ -319,6 +324,17 @@ class KesifAdasiGame(
         oceanShader = OceanWaterShader()
         effects3D = Effects3D()
 
+        buildPreviewPedestal()
+        textures = ProceduralTextures()
+        factory = LowPolyModelFactory(textures)
+        assetLoader = KenneyAssetLoader(factory)
+
+        buildWorldModels()
+        previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
+        Gdx.app.log("KesifAdasi", "3D world ready (staged startup + ModelCache + 48-bone shader)")
+    }
+
+    private fun buildPreviewPedestal() {
         val mb = ModelBuilder()
         val attrs = (VertexAttributes.Usage.Position or VertexAttributes.Usage.Normal).toLong()
         val pedestalModel = track(
@@ -329,14 +345,62 @@ class KesifAdasiGame(
         )
         previewPedestalInstance = ModelInstance(pedestalModel)
         previewRingInstance = ModelInstance(ringModel)
+    }
 
-        textures = ProceduralTextures()
-        factory = LowPolyModelFactory(textures)
+    private fun rebuildWorldForSelectedMap(mapId: Int) {
+        IslandWorldData.selectMap(mapId)
+        if (!worldReady) {
+            builtMapId = IslandWorldData.activeMap.id
+            return
+        }
+
+        staticCache?.dispose()
+        staticCache = null
+        useStaticCache = false
+        staticCacheBuilt = false
+        assetLoader.dispose()
+        disposableModels.forEach { runCatching { it.dispose() } }
+        disposableModels.clear()
+        effects3D.dispose()
+        effects3D = Effects3D()
+
+        staticInstances.clear()
+        cloudInstances.clear()
+        sailboatInstances.clear()
+        seagullInstances.clear()
+        builtBridgeInstances.clear()
+        ghostBridgeInstances.clear()
+        unlitCrystalInstances.clear()
+        litCrystalInstances.clear()
+        grumpyCreatureInstances.clear()
+        calmCreatureInstances.clear()
+        unsolvedPuzzleInstances.clear()
+        solvedPuzzleInstances.clear()
+        playerInstances.clear()
+        playerAvatarIds.clear()
+        playerIsGltf.clear()
+        playerAnimControllers.clear()
+        playerAnimNames.clear()
+        interpolatedPlayers.clear()
+        playerShadowInstances.clear()
+        previewAvatarId = -1
+        previewHeroInstance = null
+        previewAnimController = null
+        previewPedestalInstance = null
+        previewRingInstance = null
+        previewShadowInstance = null
+        bossInstance = null
+        bossAnimController = null
+        bossShadowInstance = null
+        playerShadowModel = null
+
         assetLoader = KenneyAssetLoader(factory)
-
+        buildPreviewPedestal()
         buildWorldModels()
         previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
-        Gdx.app.log("KesifAdasi", "3D world ready (staged startup + ModelCache + 48-bone shader)")
+        builtMapId = IslandWorldData.activeMap.id
+        lastEngineError = null
+        Gdx.app.log("KesifAdasi", "Harita yüklendi: ${IslandWorldData.activeMap.nameTr}")
     }
 
     private fun track(model: Model): Model {
@@ -632,6 +696,11 @@ class KesifAdasiGame(
     }
 
     override fun render() {
+        val selectedMapId = IslandWorldData.mapOption(inputState.selectedMapId).id
+        if (selectedMapId != builtMapId) {
+            rebuildWorldForSelectedMap(selectedMapId)
+        }
+
         val rawDt = Gdx.graphics.deltaTime
         val dt = rawDt.coerceAtMost(0.05f)
         elapsed += dt
@@ -696,6 +765,9 @@ class KesifAdasiGame(
         if (dashTimer > 0f) dashTimer = (dashTimer - dt).coerceAtLeast(0f)
         if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
         if (attackCooldownTimer > 0f) attackCooldownTimer = (attackCooldownTimer - dt).coerceAtLeast(0f)
+        if (activeSkillCooldownTimer > 0f) {
+            activeSkillCooldownTimer = (activeSkillCooldownTimer - dt).coerceAtLeast(0f)
+        }
         if (shieldTimer > 0f) shieldTimer = (shieldTimer - dt).coerceAtLeast(0f)
         if (selfAttackAnimTimer > 0f) selfAttackAnimTimer = (selfAttackAnimTimer - dt).coerceAtLeast(0f)
         if (selfHitAnimTimer > 0f) selfHitAnimTimer = (selfHitAnimTimer - dt).coerceAtLeast(0f)
@@ -744,6 +816,9 @@ class KesifAdasiGame(
                 bossHp = nextHp,
                 bossX = 0f,
                 bossZ = -4.5f,
+                bossAttackId = -1,
+                bossAttackTs = 0L,
+                bossAttackDamage = 0,
                 updatedAt = nowMs
             )
             localHeroHp = heroMaxHp
@@ -896,22 +971,83 @@ class KesifAdasiGame(
             }
         }
 
+        if (inputState.consumeSkill()) {
+            val bossDistance = hypot(localPos.x - meta.bossX, localPos.z - meta.bossZ)
+            when {
+                activeSkillCooldownTimer > 0f -> showCombatToast(
+                    "${heroStyle.activeSkillNameTr}: ${activeSkillCooldownTimer.toInt() + 1} sn",
+                    1.0f
+                )
+                !meta.isBossActive -> showCombatToast("Yetenek için boss karşılaşması gerekli.", 1.2f)
+                bossDistance > heroStyle.activeSkillRange -> showCombatToast("Boss yetenek menzilinin dışında.", 1.2f)
+                else -> {
+                    activeSkillCooldownTimer = heroStyle.activeSkillCooldownSec
+                    selfAttackAnimTimer = 0.52f
+                    localYaw = Math.toDegrees(
+                        atan2((meta.bossX - localPos.x).toDouble(), (meta.bossZ - localPos.z).toDouble())
+                    ).toFloat()
+                    val damage = (currentGear.totalAttack(heroStyle) * heroStyle.activeSkillDamageMultiplier)
+                        .toInt().coerceIn(1, 250)
+                    if (heroStyle.activeSkillHeal > 0) {
+                        localHeroHp = (localHeroHp + heroStyle.activeSkillHeal).coerceAtMost(heroMaxHp)
+                    }
+                    shieldTimer = maxOf(shieldTimer, heroStyle.activeSkillShieldSec)
+                    if (heroStyle.activeSkillDashSec > 0f) {
+                        dashTimer = maxOf(dashTimer, heroStyle.activeSkillDashSec)
+                    }
+                    effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, heroStyle.bodyColorHex, count = 24, speed = 5.8f)
+                    effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, heroStyle.hatColorHex, count = 36, speed = 8.0f)
+                    triggerCameraShake(0.28f, 0.38f)
+                    gameAudio?.playAttack(initialAvatarId)
+                    optimisticBossHpFloor = (meta.bossHp - damage).coerceAtLeast(0)
+                    optimisticUntilMs = nowMs + 1600L
+                    val extras = buildList {
+                        if (heroStyle.activeSkillHeal > 0) add("+${heroStyle.activeSkillHeal} Can")
+                        if (heroStyle.activeSkillShieldSec > 0f) add("Kalkan")
+                        if (heroStyle.activeSkillDashSec > 0f) add("Atılma")
+                    }
+                    showCombatToast(
+                        "${heroStyle.activeSkillNameTr} · -$damage${if (extras.isEmpty()) "" else " · ${extras.joinToString(" · ")}"}",
+                        1.8f
+                    )
+                    if (isHost) {
+                        applyHostAction(ActionKind.ATTACK, damage, meta)
+                    } else {
+                        networkScope.launch {
+                            repository.sendAction(roomCode, ActionKind.ATTACK, damage)
+                        }
+                    }
+                }
+            }
+        }
+
         // 3. Host-authoritative simulation (quests + shared boss AI)
         if (isHost && snapshot != null && snapshot.meta.status == RoomStatus.PLAYING) {
             runHostLogic(dt, snapshot, meta)
         }
 
-        // 3b. Local boss slam combat check (armor + knight shield mitigate incoming damage!)
-        if (meta.isBossActive) {
-            bossSlamTimer -= dt
-            if (bossSlamTimer <= 0f) {
-                bossSlamTimer = 2.8f
+        // 3b. Resolve the host-scheduled boss attack after its shared warning period.
+        if (meta.isBossActive && meta.bossAttackTs > lastBossAttackTs) {
+            lastBossAttackTs = meta.bossAttackTs
+            bossWarningTimer = 0.85f
+            effects3D.spawnWarningCircle(meta.bossAttackX, meta.bossAttackZ, meta.bossAttackRadius)
+            showCombatToast(
+                when (meta.bossAttackId) {
+                    1 -> "Dikkat: Şok dalgası!"
+                    2 -> "Dikkat: Hedefli darbe!"
+                    else -> "Dikkat: Ezici darbe!"
+                },
+                0.9f
+            )
+        }
+        if (bossWarningTimer > 0f) {
+            bossWarningTimer = (bossWarningTimer - dt).coerceAtLeast(0f)
+            if (bossWarningTimer == 0f && meta.isBossActive) {
                 bossAttackAnimTimer = 0.72f
-                effects3D.spawnBurst(meta.bossX, 0.9f, meta.bossZ, 0xFFEF4444, count = 26, speed = 6.5f)
-                val distToBoss = hypot(localPos.x - meta.bossX, localPos.z - meta.bossZ)
-                if (distToBoss <= 4.8f) {
-                    val raw = 14 + meta.bossWave * 4
-                    val afterArmor = (raw - currentGear.totalArmor(heroStyle)).coerceAtLeast(4)
+                effects3D.spawnBurst(meta.bossAttackX, 0.9f, meta.bossAttackZ, 0xFFEF4444, count = 30, speed = 7.0f)
+                val distance = hypot(localPos.x - meta.bossAttackX, localPos.z - meta.bossAttackZ)
+                if (distance <= meta.bossAttackRadius) {
+                    val afterArmor = (meta.bossAttackDamage - currentGear.totalArmor(heroStyle)).coerceAtLeast(4)
                     val mitigated = if (shieldTimer > 0f) {
                         (afterArmor * (1f - heroStyle.damageMitigation)).toInt().coerceAtLeast(2)
                     } else {
@@ -1031,6 +1167,9 @@ class KesifAdasiGame(
                     heroGear = currentGear,
                     heroClassLabelTr = heroStyle.labelTr,
                     heroShieldActive = shieldTimer > 0f,
+                    activeSkillNameTr = heroStyle.activeSkillNameTr,
+                    activeSkillCooldownRemaining = activeSkillCooldownTimer,
+                    activeSkillCooldownSec = heroStyle.activeSkillCooldownSec,
                     combatToastTr = combatToastTr,
                     lastLoot = lastLootSummary,
                     fps = measuredFps,
@@ -1183,7 +1322,6 @@ class KesifAdasiGame(
             lastLootSummary = null
             bossRenderX = meta.bossX
             bossRenderZ = meta.bossZ
-            bossSlamTimer = 2.6f
             effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFEF4444, count = 48, speed = 9.0f)
             triggerCameraShake(0.55f, 0.62f)
             showCombatToast("💀 İskelet Lordu Lv.${meta.bossWave} ortaya çıktı!", 2.4f)
@@ -1326,8 +1464,11 @@ class KesifAdasiGame(
     }
 
     private fun runHostLogic(dt: Float, snapshot: RoomSnapshot, currentMeta: RoomMeta) {
-        var next = currentMeta
         val now = System.currentTimeMillis()
+        var next = if (
+            lastSyncedMeta.code == currentMeta.code &&
+            lastSyncedMeta.updatedAt > currentMeta.updatedAt
+        ) lastSyncedMeta else currentMeta
 
         var processedNewAction = false
         snapshot.actions.forEach { (uid, action) ->
@@ -1386,12 +1527,38 @@ class KesifAdasiGame(
             }
         }
 
+        if (next.isBossActive && (next.bossAttackTs == 0L || now - next.bossAttackTs >= 4_500L)) {
+            val attackId = (next.bossAttackId + 1).mod(3)
+            val target = allPlayers.minByOrNull { hypot(it.x - next.bossX, it.z - next.bossZ) }
+            val attackX = if (attackId == 2) target?.x ?: next.bossX else next.bossX
+            val attackZ = if (attackId == 2) target?.z ?: next.bossZ else next.bossZ
+            val baseDamage = 14 + next.bossWave * 4
+            next = next.copy(
+                bossAttackId = attackId,
+                bossAttackTs = now,
+                bossAttackX = attackX,
+                bossAttackZ = attackZ,
+                bossAttackRadius = when (attackId) {
+                    1 -> 8.5f
+                    2 -> 3.4f
+                    else -> 4.8f
+                },
+                bossAttackDamage = when (attackId) {
+                    1 -> (baseDamage * 0.75f).toInt()
+                    2 -> (baseDamage * 1.35f).toInt()
+                    else -> baseDamage
+                }
+            )
+            processedNewAction = true
+        }
+
         if (next.isBossDefeated && next.status != RoomStatus.COMPLETED) {
             next = next.copy(status = RoomStatus.COMPLETED)
             processedNewAction = true
         }
 
         if (next != lastSyncedMeta && (processedNewAction || now - lastHostSyncMs > 220L)) {
+            next = next.copy(updatedAt = now)
             lastSyncedMeta = next
             lastHostSyncMs = now
             networkScope.launch {
@@ -1401,7 +1568,7 @@ class KesifAdasiGame(
     }
 
     private fun applyHostAction(kind: ActionKind, target: Int, meta: RoomMeta) {
-        val updated = applyActionToMeta(kind, target, meta)
+        val updated = applyActionToMeta(kind, target, meta).copy(updatedAt = System.currentTimeMillis())
         lastSyncedMeta = updated
         lastHostSyncMs = System.currentTimeMillis()
         networkScope.launch {

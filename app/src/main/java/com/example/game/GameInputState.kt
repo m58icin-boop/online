@@ -21,8 +21,10 @@ class GameInputState {
     @Volatile var previewAvatarId: Int = 0
     @Volatile var showHeroPreview: Boolean = true
     @Volatile var audioEnabled: Boolean = true
+    @Volatile var selectedMapId: Int = 0
 
     private val actionPressed = AtomicBoolean(false)
+    private val skillPressed = AtomicBoolean(false)
     private val nextBossWavePressed = AtomicBoolean(false)
     private val previewActionPressed = AtomicBoolean(false)
     private val uiClickRequested = AtomicBoolean(false)
@@ -43,6 +45,12 @@ class GameInputState {
     }
 
     fun consumeAction(): Boolean = actionPressed.getAndSet(false)
+
+    fun triggerSkill() {
+        skillPressed.set(true)
+    }
+
+    fun consumeSkill(): Boolean = skillPressed.getAndSet(false)
 
     fun triggerNextBossWave() {
         nextBossWavePressed.set(true)
@@ -115,6 +123,9 @@ data class GameHudSnapshot(
     val heroGear: HeroGear = HeroGear(),
     val heroClassLabelTr: String = "Şövalye",
     val heroShieldActive: Boolean = false,
+    val activeSkillNameTr: String = "Aktif Yetenek",
+    val activeSkillCooldownRemaining: Float = 0f,
+    val activeSkillCooldownSec: Float = 0f,
     val combatToastTr: String? = null,
     val lastLoot: LootSummary? = null,
     // Real-time debug telemetry

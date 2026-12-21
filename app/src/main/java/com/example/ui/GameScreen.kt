@@ -79,6 +79,7 @@ fun GameHudOverlay(
     onJoystickMove: (Float, Float) -> Unit,
     onCameraDrag: (Float) -> Unit,
     onActionPressed: () -> Unit,
+    onSkillPressed: () -> Unit,
     onSelectRole: (Role) -> Unit,
     onOpenQuickChat: () -> Unit,
     onCloseQuickChat: () -> Unit,
@@ -529,16 +530,27 @@ fun GameHudOverlay(
                 else -> hud.activeRole.composeColor
             }
 
-            ActionRoleButton(
-                emoji = buttonEmoji,
-                labelTr = buttonLabel,
-                accentColor = buttonColor,
-                enabled = canAct,
-                onClick = onActionPressed,
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 36.dp)
-            )
+                    .padding(end = 24.dp, bottom = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ActiveSkillButton(
+                    labelTr = hud.activeSkillNameTr,
+                    cooldownRemaining = hud.activeSkillCooldownRemaining,
+                    enabled = hud.bossActive && hud.activeSkillCooldownRemaining <= 0f,
+                    onClick = onSkillPressed
+                )
+                ActionRoleButton(
+                    emoji = buttonEmoji,
+                    labelTr = buttonLabel,
+                    accentColor = buttonColor,
+                    enabled = canAct,
+                    onClick = onActionPressed
+                )
+            }
         }
 
         // Preset Quick Chat Dialog

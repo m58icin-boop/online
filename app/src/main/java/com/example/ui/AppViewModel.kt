@@ -19,6 +19,7 @@ import com.example.network.RoomProvider
 import com.example.network.RoomRepository
 import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
+import com.example.world.IslandWorldData
 import com.example.network.UpdateUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -108,6 +109,37 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun openUpdateDialog() = updater.openDialog()
+
+    fun selectMap(mapId: Int) {
+        val state = _uiState.value
+        val snapshot = state.roomSnapshot ?: return
+        if (snapshot.meta.status != RoomStatus.LOBBY || snapshot.meta.hostUid != state.selfUid) return
+
+        val selectedMapId = IslandWorldData.mapOption(mapId).id
+        if (selectedMapId == snapshot.meta.mapId) return
+        val previousMapId = snapshot.meta.mapId
+        val updatedMeta = snapshot.meta.copy(
+            mapId = selectedMapId,
+            updatedAt = System.currentTimeMillis()
+        )
+        _uiState.update { it.copy(roomSnapshot = snapshot.copy(meta = updatedMeta)) }
+        viewModelScope.launch {
+            repository.updateHostMeta(state.roomCode, updatedMeta)
+                .onFailure { error ->
+                    _uiState.update { current ->
+                        val latest = current.roomSnapshot
+                        if (current.roomCode != state.roomCode || latest == null || latest.meta.mapId != selectedMapId) {
+                            current.copy(errorMessage = error.message ?: "Harita seçimi kaydedilemedi.")
+                        } else {
+                            current.copy(
+                                errorMessage = error.message ?: "Harita seçimi kaydedilemedi.",
+                                roomSnapshot = latest.copy(meta = latest.meta.copy(mapId = previousMapId))
+                            )
+                        }
+                    }
+                }
+        }
+    }
     fun closeUpdateDialog() = updater.closeDialog()
 
     fun checkUpdatesNow() {
