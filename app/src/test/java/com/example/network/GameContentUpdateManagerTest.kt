@@ -18,4 +18,18 @@ class GameContentUpdateManagerTest {
         assertFalse(GameContentUpdateManager.isSafeAssetPath("models/Updater.apk"))
         assertFalse(GameContentUpdateManager.isSafeAssetPath("models"))
     }
+
+    @Test
+    fun downloadsOnlyAssetsThatDifferFromBothInstalledSources() {
+        val bundledModel = GameContentFile(
+            path = "models/Knight.glb",
+            sha256 = "a".repeat(64),
+            size = 100L
+        )
+        val changedModel = bundledModel.copy(sha256 = "b".repeat(64), size = 120L)
+
+        assertTrue(shouldDownloadGameContentFile(changedModel, bundledModel, overlayMatchesRemote = false))
+        assertFalse(shouldDownloadGameContentFile(bundledModel, bundledModel, overlayMatchesRemote = false))
+        assertFalse(shouldDownloadGameContentFile(changedModel, bundledModel, overlayMatchesRemote = true))
+    }
 }

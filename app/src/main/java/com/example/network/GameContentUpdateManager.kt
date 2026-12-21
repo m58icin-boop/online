@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -18,7 +19,6 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipInputStream
 
 data class GameContentUpdateState(
     val isChecking: Boolean = true,
@@ -26,7 +26,7 @@ data class GameContentUpdateState(
     val errorMessage: String? = null
 )
 
-private data class GameContentFile(
+internal data class GameContentFile(
     val path: String,
     val sha256: String,
     val size: Long
@@ -34,13 +34,22 @@ private data class GameContentFile(
 
 private data class GameContentManifest(
     val version: String,
-    val archiveSha256: String,
-    val contentSha256: String,
     val files: List<GameContentFile>
 )
 
+private data class BundledAssetCache(
+    val checkedPaths: Set<String>,
+    val files: Map<String, GameContentFile>
+)
+
+internal fun shouldDownloadGameContentFile(
+    remote: GameContentFile,
+    bundled: GameContentFile?,
+    overlayMatchesRemote: Boolean
+): Boolean = !overlayMatchesRemote && bundled != remote
+
 /**
- * Downloads only non-executable game assets. Application code remains in the installed APK.
+ * Downloads only changed, non-executable game assets. Application code remains in the installed APK.
  */
 class GameContentUpdateManager(
     context: Context,
@@ -48,9 +57,8 @@ class GameContentUpdateManager(
 ) {
     private val appContext = context.applicationContext
     private val contentDirectory = File(appContext.filesDir, CONTENT_DIRECTORY)
-    private val manifestFile = File(contentDirectory, INSTALLED_MANIFEST)
-    private val bundledManifestMarker = File(appContext.filesDir, BUNDLED_MARKER)
-    private val backupDirectory = File(appContext.filesDir, "$CONTENT_DIRECTORY-previous")
+    private val installedManifestFile = File(contentDirectory, INSTALLED_MANIFEST)
+    private val bundledAssetCacheFile = File(appContext.filesDir, BUNDLED_ASSET_CACHE)
 
     private val _state = MutableStateFlow(GameContentUpdateState())
     val state: StateFlow<GameContentUpdateState> = _state.asStateFlow()
@@ -61,49 +69,29 @@ class GameContentUpdateManager(
         }
 
         try {
-            recoverPreviousContent()
             val remote = fetchRemoteManifest()
             if (remote == null) {
-                val installed = verifiedInstalledContent()
+                val cached = verifiedCachedContent()
                 _state.update {
                     it.copy(
                         isChecking = false,
                         statusMessage = "Yeni içerik paketi bulunamadı; mevcut oyun dosyaları kullanılacak."
                     )
                 }
-                return@withContext installed
+                return@withContext cached
             }
 
-            if (isInstalledContentValid(remote.manifest)) {
-                _state.update {
-                    it.copy(isChecking = false, statusMessage = "Oyun dosyaları güncel.")
-                }
-                return@withContext contentDirectory
-            }
-
-            if (isBundledContentValid(remote.manifest)) {
-                deleteDirectoryIfPresent(contentDirectory)
-                saveBundledManifestMarker(remote.manifest)
-                _state.update {
-                    it.copy(isChecking = false, statusMessage = "Oyun dosyaları güncel.")
-                }
-                return@withContext null
-            }
-
+            val contentDirectory = synchronizeContent(remote)
             _state.update {
-                it.copy(isChecking = true, statusMessage = "Yeni oyun dosyaları indiriliyor…")
-            }
-            installContent(remote.manifest, remote.archiveUrl, remote.manifestBytes)
-            _state.update {
-                it.copy(isChecking = false, statusMessage = "Oyun dosyaları güncellendi (${remote.manifest.version}).")
+                it.copy(isChecking = false, statusMessage = "Oyun dosyaları güncel.")
             }
             contentDirectory
         } catch (error: IOException) {
-            val installed = verifiedInstalledContent()
+            val cached = verifiedCachedContent()
             _state.update {
                 it.copy(
                     isChecking = false,
-                    statusMessage = if (installed == null) {
+                    statusMessage = if (cached == null) {
                         "Güncelleme alınamadı; uygulamayla gelen dosyalar kullanılacak."
                     } else {
                         "Güncelleme alınamadı; kayıtlı oyun dosyaları kullanılacak."
@@ -111,13 +99,13 @@ class GameContentUpdateManager(
                     errorMessage = error.message ?: "Oyun dosyaları kontrol edilemedi."
                 )
             }
-            installed
+            cached
         } catch (error: JSONException) {
-            val installed = verifiedInstalledContent()
+            val cached = verifiedCachedContent()
             _state.update {
                 it.copy(
                     isChecking = false,
-                    statusMessage = if (installed == null) {
+                    statusMessage = if (cached == null) {
                         "Güncelleme paketi okunamadı; uygulamayla gelen dosyalar kullanılacak."
                     } else {
                         "Güncelleme paketi okunamadı; kayıtlı oyun dosyaları kullanılacak."
@@ -125,16 +113,12 @@ class GameContentUpdateManager(
                     errorMessage = error.message ?: "Oyun dosyaları manifesti geçersiz."
                 )
             }
-            installed
+            cached
         }
     }
 
-    private fun ByteArray.toHexString(): String =
-        joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
     private data class RemoteManifest(
         val manifest: GameContentManifest,
-        val archiveUrl: String,
         val manifestBytes: ByteArray
     )
 
@@ -144,7 +128,8 @@ class GameContentUpdateManager(
         }
 
         val manifestUrl =
-            "https://github.com/$repository/releases/download/$CONTENT_TAG/$MANIFEST_ASSET?check=${System.currentTimeMillis()}"
+            "https://github.com/$repository/releases/download/$CONTENT_TAG/$MANIFEST_ASSET" +
+                "?check=${System.currentTimeMillis()}"
         val connection = (URL(manifestUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = NETWORK_TIMEOUT_MS
@@ -158,24 +143,10 @@ class GameContentUpdateManager(
             if (responseCode !in 200..299) {
                 throw IOException("Oyun paketi sunucusu HTTP $responseCode döndürdü.")
             }
-            val bytes = connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    if (output.size() + read > MAX_MANIFEST_BYTES) {
-                        throw IOException("Oyun paketi manifesti izin verilen boyutu aşıyor.")
-                    }
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
-            }
+
+            val bytes = connection.inputStream.use { readBounded(it, MAX_MANIFEST_BYTES) }
             val manifest = parseManifest(JSONObject(bytes.toString(Charsets.UTF_8)))
-            val archiveUrl =
-                "https://github.com/$repository/releases/download/$CONTENT_TAG/$ARCHIVE_ASSET" +
-                    "?check=${manifest.archiveSha256}"
-            return RemoteManifest(manifest, archiveUrl, bytes)
+            return RemoteManifest(manifest, bytes)
         } finally {
             connection.disconnect()
         }
@@ -185,91 +156,198 @@ class GameContentUpdateManager(
         if (json.optInt("schemaVersion", -1) != MANIFEST_SCHEMA_VERSION) {
             throw IOException("Oyun paketi manifest sürümü desteklenmiyor.")
         }
-        val version = json.optString("version").trim()
-        val archiveSha = json.optString("archiveSha256").lowercase()
-        val contentSha = json.optString("contentSha256").lowercase()
-        if (
-            version.isEmpty() ||
-            !SHA256_PATTERN.matches(archiveSha) ||
-            !SHA256_PATTERN.matches(contentSha)
-        ) {
-            throw IOException("Oyun paketi manifestindeki sürüm veya checksum geçersiz.")
+        val version = json.optString("version").lowercase()
+        if (!COMMIT_PATTERN.matches(version)) {
+            throw IOException("Oyun paketi sürümü geçersiz.")
         }
 
-        val fileArray = json.optJSONArray("files")
+        val entries = json.optJSONArray("files")
             ?: throw IOException("Oyun paketi manifestinde dosya listesi yok.")
-        if (fileArray.length() !in 1..MAX_FILE_COUNT) {
+        if (entries.length() !in 1..MAX_FILE_COUNT) {
             throw IOException("Oyun paketi manifestindeki dosya sayısı geçersiz.")
         }
 
-        val files = buildList {
-            var totalBytes = 0L
-            for (index in 0 until fileArray.length()) {
-                val entry = fileArray.optJSONObject(index)
-                    ?: throw IOException("Oyun paketi manifestinde geçersiz dosya girdisi var.")
-                val path = entry.optString("path")
-                val sha256 = entry.optString("sha256").lowercase()
-                val size = entry.optLong("size", -1L)
-                if (!isSafeAssetPath(path) || !SHA256_PATTERN.matches(sha256) || size !in 0..MAX_ASSET_BYTES) {
-                    throw IOException("Oyun paketi manifestinde izin verilmeyen dosya var.")
-                }
-                if (any { existing -> existing.path == path }) {
-                    throw IOException("Oyun paketi manifestinde yinelenen dosya var.")
-                }
-                totalBytes += size
-                if (totalBytes > MAX_CONTENT_BYTES) {
-                    throw IOException("Oyun paketi toplam boyutu izin verilen sınırı aşıyor.")
-                }
-                add(GameContentFile(path, sha256, size))
+        val files = mutableListOf<GameContentFile>()
+        val paths = mutableSetOf<String>()
+        var totalBytes = 0L
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index)
+                ?: throw IOException("Oyun paketi manifestinde geçersiz dosya girdisi var.")
+            val path = entry.optString("path")
+            val checksum = entry.optString("sha256").lowercase()
+            val size = entry.optLong("size", -1L)
+            if (!isSafeAssetPath(path) || !SHA256_PATTERN.matches(checksum) || size !in 0..MAX_ASSET_BYTES) {
+                throw IOException("Oyun paketi manifestinde izin verilmeyen dosya var.")
             }
+            if (!paths.add(path)) {
+                throw IOException("Oyun paketi manifestinde yinelenen dosya var.")
+            }
+            totalBytes += size
+            if (totalBytes > MAX_CONTENT_BYTES) {
+                throw IOException("Oyun paketi toplam boyutu izin verilen sınırı aşıyor.")
+            }
+            files.add(GameContentFile(path, checksum, size))
         }
-        if (contentSha256(files) != contentSha) {
-            throw IOException("Oyun paketi içerik checksum'u geçersiz.")
-        }
-        return GameContentManifest(version, archiveSha, contentSha, files)
+        return GameContentManifest(version, files)
     }
 
-    private fun installContent(
-        manifest: GameContentManifest,
-        archiveUrl: String,
-        manifestBytes: ByteArray
-    ) {
-        val archiveFile = File(appContext.cacheDir, ARCHIVE_TEMP_FILE)
-        val stagingDirectory = File(appContext.filesDir, "$CONTENT_DIRECTORY-staging")
+    private fun synchronizeContent(remote: RemoteManifest): File? {
+        val bundledAssets = updateBundledAssetCache(remote.manifest)
+        val filesToDownload = mutableListOf<GameContentFile>()
+
+        remote.manifest.files.forEach { spec ->
+            val overlay = contentFile(spec.path)
+            if (overlay.exists() && !overlay.isFile) {
+                throw IOException("Oyun dosyası konumunda beklenmeyen bir klasör var.")
+            }
+            val overlayMatchesRemote = overlay.isFile && matches(overlay, spec)
+            if (shouldDownloadGameContentFile(spec, bundledAssets.files[spec.path], overlayMatchesRemote)) {
+                filesToDownload.add(spec)
+            } else if (overlay.isFile && !overlayMatchesRemote && !overlay.delete()) {
+                throw IOException("Eski oyun dosyası temizlenemedi: ${spec.path}")
+            }
+        }
+
+        if (filesToDownload.isNotEmpty()) {
+            _state.update {
+                it.copy(
+                    statusMessage = if (filesToDownload.size == 1) {
+                        "Güncelleniyor: ${filesToDownload.single().path.substringAfterLast('/')}"
+                    } else {
+                        "${filesToDownload.size} değişen oyun dosyası indiriliyor..."
+                    }
+                )
+            }
+            downloadChangedFiles(remote.manifest.version, filesToDownload)
+        }
+
+        val remotePaths = remote.manifest.files.mapTo(mutableSetOf()) { it.path }
+        removeObsoleteOverrides(remotePaths)
+        writeAtomically(installedManifestFile, remote.manifestBytes)
+
+        return contentDirectory.takeIf { hasOverrideFiles(remotePaths) }
+    }
+
+    private fun updateBundledAssetCache(manifest: GameContentManifest): BundledAssetCache {
+        val cache = loadBundledAssetCache()
+        val checkedPaths = cache.checkedPaths.toMutableSet()
+        val files = cache.files.toMutableMap()
+        var changed = false
+
+        manifest.files.forEach { spec ->
+            if (checkedPaths.add(spec.path)) {
+                changed = true
+                val bundled = try {
+                    hashBundledAsset(spec.path)
+                } catch (_: FileNotFoundException) {
+                    null
+                }
+                if (bundled == null) {
+                    files.remove(spec.path)
+                } else {
+                    files[spec.path] = bundled
+                }
+            }
+        }
+
+        val updated = BundledAssetCache(checkedPaths, files)
+        if (changed) saveBundledAssetCache(updated)
+        return updated
+    }
+
+    private fun loadBundledAssetCache(): BundledAssetCache {
+        if (!bundledAssetCacheFile.isFile) return BundledAssetCache(emptySet(), emptyMap())
+        return try {
+            val json = JSONObject(bundledAssetCacheFile.readText())
+            if (json.optString("appVersion") != com.example.BuildConfig.VERSION_NAME) {
+                return BundledAssetCache(emptySet(), emptyMap())
+            }
+            val checked = json.optJSONArray("checkedPaths") ?: return BundledAssetCache(emptySet(), emptyMap())
+            val entries = json.optJSONArray("files") ?: return BundledAssetCache(emptySet(), emptyMap())
+            val checkedPaths = mutableSetOf<String>()
+            for (index in 0 until checked.length()) {
+                val path = checked.optString(index)
+                if (!isSafeAssetPath(path)) return BundledAssetCache(emptySet(), emptyMap())
+                checkedPaths.add(path)
+            }
+            val files = mutableMapOf<String, GameContentFile>()
+            for (index in 0 until entries.length()) {
+                val entry = entries.optJSONObject(index) ?: return BundledAssetCache(emptySet(), emptyMap())
+                val path = entry.optString("path")
+                val sha256 = entry.optString("sha256")
+                val size = entry.optLong("size", -1L)
+                if (!isSafeAssetPath(path) || !SHA256_PATTERN.matches(sha256) || size !in 0..MAX_ASSET_BYTES) {
+                    return BundledAssetCache(emptySet(), emptyMap())
+                }
+                files[path] = GameContentFile(path, sha256, size)
+            }
+            BundledAssetCache(checkedPaths, files)
+        } catch (_: JSONException) {
+            BundledAssetCache(emptySet(), emptyMap())
+        } catch (_: IOException) {
+            BundledAssetCache(emptySet(), emptyMap())
+        }
+    }
+
+    private fun saveBundledAssetCache(cache: BundledAssetCache) {
+        val checkedPaths = JSONArray()
+        cache.checkedPaths.sorted().forEach { path -> checkedPaths.put(path) }
+        val files = JSONArray()
+        cache.files.values.sortedBy { it.path }.forEach { spec ->
+            files.put(
+                JSONObject()
+                    .put("path", spec.path)
+                    .put("sha256", spec.sha256)
+                    .put("size", spec.size)
+            )
+        }
+        val json = JSONObject()
+            .put("appVersion", com.example.BuildConfig.VERSION_NAME)
+            .put("checkedPaths", checkedPaths)
+            .put("files", files)
+        writeAtomically(bundledAssetCacheFile, json.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun hashBundledAsset(path: String): GameContentFile =
+        appContext.assets.open(path).use { input ->
+            val (checksum, size) = hash(input)
+            GameContentFile(path, checksum, size)
+        }
+
+    private fun downloadChangedFiles(version: String, files: List<GameContentFile>) {
+        val stagingDirectory = File(appContext.filesDir, STAGING_DIRECTORY)
         deleteDirectoryIfPresent(stagingDirectory)
-        archiveFile.delete()
+        if (!stagingDirectory.mkdirs() && !stagingDirectory.isDirectory) {
+            throw IOException("Güncelleme için geçici klasör oluşturulamadı.")
+        }
 
         try {
-            downloadArchive(archiveUrl, archiveFile)
-            if (sha256(archiveFile) != manifest.archiveSha256) {
-                throw IOException("İndirilen oyun paketi checksum doğrulamasından geçemedi.")
+            files.forEach { spec ->
+                downloadOneFile(version, spec, File(stagingDirectory, spec.path))
             }
-            if (!stagingDirectory.mkdirs() && !stagingDirectory.isDirectory) {
-                throw IOException("Güncelleme için geçici klasör oluşturulamadı.")
+            files.forEach { spec ->
+                val staged = File(stagingDirectory, spec.path)
+                val destination = contentFile(spec.path)
+                destination.parentFile?.let { parent ->
+                    if (!parent.mkdirs() && !parent.isDirectory) {
+                        throw IOException("Oyun dosyası için klasör oluşturulamadı.")
+                    }
+                }
+                if (destination.exists() && !destination.delete()) {
+                    throw IOException("Eski oyun dosyası değiştirilemedi: ${spec.path}")
+                }
+                if (!staged.renameTo(destination)) {
+                    throw IOException("Yeni oyun dosyası etkinleştirilemedi: ${spec.path}")
+                }
             }
-            extractAndVerify(archiveFile, stagingDirectory, manifest)
-            FileOutputStream(File(stagingDirectory, INSTALLED_MANIFEST)).use {
-                it.write(manifestBytes)
-                it.fd.sync()
-            }
-
-            deleteDirectoryIfPresent(backupDirectory)
-            val movedCurrent = contentDirectory.exists()
-            if (movedCurrent && !contentDirectory.renameTo(backupDirectory)) {
-                throw IOException("Mevcut oyun dosyaları yedeklenemedi.")
-            }
-            if (!stagingDirectory.renameTo(contentDirectory)) {
-                if (movedCurrent) backupDirectory.renameTo(contentDirectory)
-                throw IOException("Yeni oyun dosyaları etkinleştirilemedi.")
-            }
-            deleteDirectoryIfPresent(backupDirectory)
         } finally {
-            archiveFile.delete()
             deleteDirectoryIfPresent(stagingDirectory)
         }
     }
 
-    private fun downloadArchive(url: String, destination: File) {
+    private fun downloadOneFile(version: String, spec: GameContentFile, destination: File) {
+        val url =
+            "https://raw.githubusercontent.com/$repository/$version/app/src/main/assets/${spec.path}"
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = NETWORK_TIMEOUT_MS
@@ -280,192 +358,133 @@ class GameContentUpdateManager(
         try {
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {
-                throw IOException("Oyun paketi indirilemedi: HTTP $responseCode.")
+                throw IOException("Dosya indirilemedi (${spec.path}): HTTP $responseCode.")
             }
+            destination.parentFile?.let { parent ->
+                if (!parent.mkdirs() && !parent.isDirectory) {
+                    throw IOException("Dosya indirme klasörü oluşturulamadı.")
+                }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var received = 0L
             connection.inputStream.use { input ->
                 FileOutputStream(destination).use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var total = 0L
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
-                        total += read
-                        if (total > MAX_ARCHIVE_BYTES) {
-                            throw IOException("İndirilen oyun paketi izin verilen boyutu aşıyor.")
-                        }
-                        output.write(buffer, 0, read)
-                    }
-                    output.fd.sync()
-                }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun extractAndVerify(
-        archiveFile: File,
-        stagingDirectory: File,
-        manifest: GameContentManifest
-    ) {
-        val expectedFiles = manifest.files.associateBy { it.path }
-        val extractedPaths = mutableSetOf<String>()
-        ZipInputStream(archiveFile.inputStream().buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val spec = expectedFiles[entry.name]
-                    ?: throw IOException("Oyun paketi manifestte bulunmayan bir dosya içeriyor.")
-                if (entry.isDirectory || !extractedPaths.add(entry.name)) {
-                    throw IOException("Oyun paketi içinde geçersiz veya yinelenen dosya var.")
-                }
-
-                val outputFile = File(stagingDirectory, spec.path)
-                val stagingPath = stagingDirectory.canonicalPath + File.separator
-                if (!outputFile.canonicalPath.startsWith(stagingPath)) {
-                    throw IOException("Oyun paketi geçersiz bir dosya yolu içeriyor.")
-                }
-                outputFile.parentFile?.let { parent ->
-                    if (!parent.mkdirs() && !parent.isDirectory) {
-                        throw IOException("Oyun dosyası için klasör oluşturulamadı.")
-                    }
-                }
-
-                val digest = MessageDigest.getInstance("SHA-256")
-                var written = 0L
-                FileOutputStream(outputFile).use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val read = zip.read(buffer)
-                        if (read < 0) break
-                        written += read
-                        if (written > spec.size) {
-                            throw IOException("Oyun paketi dosya boyutu manifest ile eşleşmiyor.")
+                        received += read
+                        if (received > spec.size) {
+                            throw IOException("İndirilen dosya beklenenden büyük: ${spec.path}")
                         }
                         digest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
                     }
                     output.fd.sync()
                 }
-                if (written != spec.size || digest.digest().toHexString() != spec.sha256) {
-                    throw IOException("Oyun dosyası checksum doğrulamasından geçemedi: ${spec.path}")
-                }
-                zip.closeEntry()
             }
-        }
-        if (extractedPaths != expectedFiles.keys) {
-            throw IOException("Oyun paketi eksik dosyalar içeriyor.")
-        }
-    }
-
-    private fun isInstalledContentValid(manifest: GameContentManifest): Boolean {
-        if (!contentDirectory.isDirectory || !manifestFile.isFile) return false
-        val installed = parseManifest(JSONObject(manifestFile.readText()))
-        if (
-            installed.contentSha256 != manifest.contentSha256 ||
-            installed.files != manifest.files
-        ) return false
-        return manifest.files.all { spec ->
-            val file = File(contentDirectory, spec.path)
-            file.isFile && file.length() == spec.size && sha256(file) == spec.sha256
+            if (received != spec.size || digest.digest().toHexString() != spec.sha256) {
+                throw IOException("İndirilen dosyanın checksum'u eşleşmedi: ${spec.path}")
+            }
+        } finally {
+            connection.disconnect()
         }
     }
 
-    private fun verifiedInstalledContent(): File? {
-        if (!contentDirectory.isDirectory || !manifestFile.isFile) return null
+    private fun removeObsoleteOverrides(remotePaths: Set<String>) {
+        if (!contentDirectory.isDirectory) return
+        contentDirectory.walkTopDown()
+            .filter { it.isFile && it != installedManifestFile }
+            .forEach { file ->
+                val relativePath = file.relativeTo(contentDirectory).invariantSeparatorsPath
+                if (relativePath !in remotePaths && !file.delete()) {
+                    throw IOException("Kullanılmayan oyun dosyası silinemedi.")
+                }
+            }
+    }
+
+    private fun hasOverrideFiles(remotePaths: Set<String>): Boolean =
+        remotePaths.any { contentFile(it).isFile }
+
+    private fun verifiedCachedContent(): File? {
+        if (!contentDirectory.isDirectory || !installedManifestFile.isFile) return null
         return try {
-            val manifest = parseManifest(JSONObject(manifestFile.readText()))
-            if (isInstalledContentValid(manifest)) contentDirectory else null
-        } catch (_: JSONException) {
-            null
+            val manifest = parseManifest(JSONObject(installedManifestFile.readText()))
+            val filesByPath = manifest.files.associateBy { it.path }
+            val overrideFiles = contentDirectory.walkTopDown()
+                .filter { it.isFile && it != installedManifestFile }
+                .toList()
+            if (overrideFiles.isEmpty()) return null
+            val allValid = overrideFiles.all { file ->
+                val path = file.relativeTo(contentDirectory).invariantSeparatorsPath
+                val spec = filesByPath[path] ?: return@all false
+                matches(file, spec)
+            }
+            contentDirectory.takeIf { allValid }
         } catch (_: IOException) {
             null
+        } catch (_: JSONException) {
+            null
         }
     }
 
-    private fun isBundledContentValid(manifest: GameContentManifest): Boolean {
-        if (bundledManifestMarker.isFile) {
-            try {
-                val marker = JSONObject(bundledManifestMarker.readText())
-                if (
-                    marker.optString("contentSha256") == manifest.contentSha256 &&
-                    marker.optString("appVersion") == com.example.BuildConfig.VERSION_NAME
-                ) {
-                    return true
-                }
-            } catch (_: JSONException) {
-                bundledManifestMarker.delete()
+    private fun matches(file: File, spec: GameContentFile): Boolean =
+        file.isFile && file.length() == spec.size && sha256(file) == spec.sha256
+
+    private fun contentFile(path: String): File = File(contentDirectory, path)
+
+    private fun writeAtomically(destination: File, bytes: ByteArray) {
+        destination.parentFile?.let { parent ->
+            if (!parent.mkdirs() && !parent.isDirectory) {
+                throw IOException("Güncelleme klasörü oluşturulamadı.")
             }
         }
-
-        val matches = manifest.files.all { spec ->
-            try {
-                appContext.assets.open(spec.path).use { input ->
-                    sha256(input) == spec.sha256
-                }
-            } catch (_: FileNotFoundException) {
-                false
-            }
-        }
-        if (matches) saveBundledManifestMarker(manifest)
-        return matches
-    }
-
-    private fun saveBundledManifestMarker(manifest: GameContentManifest) {
-        val temporary = File(appContext.filesDir, "$BUNDLED_MARKER.part")
-        val marker = JSONObject()
-            .put("contentSha256", manifest.contentSha256)
-            .put("appVersion", com.example.BuildConfig.VERSION_NAME)
+        val temporary = File(destination.parentFile, "${destination.name}.tmp")
         FileOutputStream(temporary).use {
-            it.write(marker.toString().toByteArray(Charsets.UTF_8))
+            it.write(bytes)
             it.fd.sync()
         }
-        if (bundledManifestMarker.exists() && !bundledManifestMarker.delete()) {
-            throw IOException("Önbellekli oyun paketi kaydı güncellenemedi.")
+        if (destination.exists() && !destination.delete()) {
+            throw IOException("Önceki güncelleme kaydı silinemedi.")
         }
-        if (!temporary.renameTo(bundledManifestMarker)) {
+        if (!temporary.renameTo(destination)) {
             temporary.delete()
-            throw IOException("Önbellekli oyun paketi kaydı kaydedilemedi.")
+            throw IOException("Güncelleme kaydı kaydedilemedi.")
         }
     }
 
-    private fun sha256(file: File): String {
-        return file.inputStream().use(::sha256)
-    }
-
-    private fun sha256(inputStream: InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val input = inputStream.buffered()
+    private fun readBounded(input: InputStream, limit: Int): ByteArray {
+        val output = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         while (true) {
             val read = input.read(buffer)
             if (read < 0) break
-            digest.update(buffer, 0, read)
+            if (output.size() + read > limit) {
+                throw IOException("Oyun paketi manifesti izin verilen boyutu aşıyor.")
+            }
+            output.write(buffer, 0, read)
         }
-        return digest.digest().toHexString()
+        return output.toByteArray()
     }
 
-    private fun contentSha256(files: List<GameContentFile>): String {
+    private fun sha256(file: File): String = file.inputStream().use { hash(it).first }
+
+    private fun hash(input: InputStream): Pair<String, Long> {
         val digest = MessageDigest.getInstance("SHA-256")
-        files.sortedBy { it.path }.forEach { file ->
-            digest.update(file.path.toByteArray(Charsets.UTF_8))
-            digest.update(0.toByte())
-            digest.update(file.sha256.toByteArray(Charsets.US_ASCII))
-            digest.update(0.toByte())
-            digest.update(file.size.toString().toByteArray(Charsets.US_ASCII))
-            digest.update('\n'.code.toByte())
+        var size = 0L
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            size += read
+            digest.update(buffer, 0, read)
         }
-        return digest.digest().toHexString()
+        return digest.digest().toHexString() to size
     }
 
     private fun deleteDirectoryIfPresent(directory: File) {
         if (directory.exists() && !directory.deleteRecursively()) {
-            throw IOException("Eski oyun dosyaları temizlenemedi.")
-        }
-    }
-
-    private fun recoverPreviousContent() {
-        if (!contentDirectory.exists() && backupDirectory.exists() && !backupDirectory.renameTo(contentDirectory)) {
-            throw IOException("Önceki oyun dosyaları geri yüklenemedi.")
+            throw IOException("Geçici oyun dosyaları temizlenemedi.")
         }
     }
 
@@ -474,31 +493,32 @@ class GameContentUpdateManager(
             if (path.isBlank() || path.startsWith("/") || path.contains('\\')) return false
             if (!ASSET_PATH_PATTERN.matches(path)) return false
             val parts = path.split('/')
-            if (parts.any { it.isBlank() || it == "." || it == ".." }) return false
-            return parts.size >= 2 &&
-                parts.first() in ALLOWED_ASSET_ROOTS &&
+            if (parts.size < 2 || parts.any { it.isBlank() || it == "." || it == ".." }) return false
+            return parts.first() in ALLOWED_ASSET_ROOTS &&
                 path.substringAfterLast('.').lowercase() in ALLOWED_ASSET_EXTENSIONS
         }
 
         private const val CONTENT_TAG = "content-latest"
         private const val MANIFEST_ASSET = "game-content-manifest.json"
-        private const val ARCHIVE_ASSET = "game-content-pack.zip"
         private const val CONTENT_DIRECTORY = "game-content"
         private const val INSTALLED_MANIFEST = ".content-manifest.json"
-        private const val BUNDLED_MARKER = "game-content-bundled.json"
-        private const val ARCHIVE_TEMP_FILE = "game-content-pack.zip.part"
+        private const val BUNDLED_ASSET_CACHE = "game-content-bundled.json"
+        private const val STAGING_DIRECTORY = "game-content-staging"
         private const val MANIFEST_SCHEMA_VERSION = 1
         private const val NETWORK_TIMEOUT_MS = 12_000
         private const val MAX_MANIFEST_BYTES = 1_048_576
         private const val MAX_FILE_COUNT = 500
         private const val MAX_ASSET_BYTES = 50L * 1024L * 1024L
         private const val MAX_CONTENT_BYTES = 150L * 1024L * 1024L
-        private const val MAX_ARCHIVE_BYTES = 160L * 1024L * 1024L
         private val ALLOWED_ASSET_ROOTS = setOf("audio", "models")
         private val ALLOWED_ASSET_EXTENSIONS =
             setOf("glb", "ogg", "txt", "png", "jpg", "jpeg", "json", "wav")
         private val ASSET_PATH_PATTERN = Regex("[A-Za-z0-9._/-]+")
+        private val COMMIT_PATTERN = Regex("(?:[a-f0-9]{40}|[a-f0-9]{64})")
         private val REPOSITORY_PATTERN = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
         private val SHA256_PATTERN = Regex("[a-f0-9]{64}")
     }
 }
+
+private fun ByteArray.toHexString(): String =
+    joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
