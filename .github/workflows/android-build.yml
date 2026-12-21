@@ -98,6 +98,74 @@ jobs:
           path: kesif-adasi-v${{ steps.ver.outputs.version_name }}.apk
           if-no-files-found: error
 
+      - name: Package game content
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import zipfile
+          from pathlib import Path
+
+          assets = Path("app/src/main/assets")
+          archive = Path("game-content-pack.zip")
+          files = sorted(path for path in assets.rglob("*") if path.is_file())
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as pack:
+              manifest_files = []
+              for path in files:
+                  relative = path.relative_to(assets).as_posix()
+                  data = path.read_bytes()
+                  entry = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
+                  entry.compress_type = zipfile.ZIP_DEFLATED
+                  pack.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+                  manifest_files.append({
+                      "path": relative,
+                      "sha256": hashlib.sha256(data).hexdigest(),
+                      "size": len(data),
+                  })
+
+          digest = hashlib.sha256()
+          with archive.open("rb") as archive_stream:
+              for chunk in iter(lambda: archive_stream.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          archive_hash = digest.hexdigest()
+          content_digest = hashlib.sha256()
+          for entry in manifest_files:
+              content_digest.update(entry["path"].encode("utf-8"))
+              content_digest.update(b"\0")
+              content_digest.update(entry["sha256"].encode("ascii"))
+              content_digest.update(b"\0")
+              content_digest.update(str(entry["size"]).encode("ascii"))
+              content_digest.update(b"\n")
+          manifest = {
+              "schemaVersion": 1,
+              "version": "${{ github.sha }}",
+              "archiveSha256": archive_hash,
+              "contentSha256": content_digest.hexdigest(),
+              "files": manifest_files,
+          }
+          Path("game-content-manifest.json").write_text(
+              json.dumps(manifest, separators=(",", ":"), ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Publish latest game content for in-app updates
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: content-latest
+          target_commitish: ${{ github.sha }}
+          name: "Keşif Adası Oyun Dosyaları"
+          body: "Her main push'unda yenilenen indirilebilir oyun dosyaları."
+          prerelease: true
+          make_latest: "false"
+          overwrite_files: true
+          files: |
+            game-content-manifest.json
+            game-content-pack.zip
+
       - name: Publish GitHub Release (for auto-update)
         if: steps.ver.outputs.is_release == 'true'
         uses: softprops/action-gh-release@v2

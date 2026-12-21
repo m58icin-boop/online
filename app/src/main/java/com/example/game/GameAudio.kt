@@ -19,11 +19,11 @@ class GameAudio(private val inputState: GameInputState) {
         "metalLatch",
         "beltHandle1"
     ).associateWith { name ->
-        Gdx.audio.newSound(Gdx.files.internal("$KENNEY_AUDIO_PATH/$name.ogg"))
+        Gdx.audio.newSound(resolveGameAsset("$KENNEY_AUDIO_PATH/$name.ogg", inputState.contentRootPath))
     }
 
     private val music: Music =
-        Gdx.audio.newMusic(Gdx.files.internal("audio/SunsetWalk.ogg")).apply {
+        Gdx.audio.newMusic(resolveGameAsset("audio/SunsetWalk.ogg", inputState.contentRootPath)).apply {
             setLooping(true)
             setVolume(MUSIC_VOLUME)
         }

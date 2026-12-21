@@ -22,6 +22,8 @@ class GameInputState {
     @Volatile var showHeroPreview: Boolean = true
     @Volatile var audioEnabled: Boolean = true
     @Volatile var selectedMapId: Int = 0
+    @Volatile var contentRootPath: String = ""
+    @Volatile var contentReady: Boolean = false
 
     private val actionPressed = AtomicBoolean(false)
     private val skillPressed = AtomicBoolean(false)

@@ -327,7 +327,7 @@ class KesifAdasiGame(
         buildPreviewPedestal()
         textures = ProceduralTextures()
         factory = LowPolyModelFactory(textures)
-        assetLoader = KenneyAssetLoader(factory)
+        assetLoader = KenneyAssetLoader(factory) { inputState.contentRootPath }
 
         buildWorldModels()
         previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
@@ -394,7 +394,7 @@ class KesifAdasiGame(
         bossShadowInstance = null
         playerShadowModel = null
 
-        assetLoader = KenneyAssetLoader(factory)
+        assetLoader = KenneyAssetLoader(factory) { inputState.contentRootPath }
         buildPreviewPedestal()
         buildWorldModels()
         previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
@@ -722,6 +722,14 @@ class KesifAdasiGame(
             camera.lookAt(0f, 1.8f, 0f)
             camera.up.set(Vector3.Y)
             camera.update()
+            Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
+            Gdx.gl.glClearColor(0.56f, 0.82f, 0.94f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+            skyDome.render(camera, elapsed)
+            return
+        }
+
+        if (!inputState.contentReady) {
             Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
             Gdx.gl.glClearColor(0.56f, 0.82f, 0.94f, 1f)
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)

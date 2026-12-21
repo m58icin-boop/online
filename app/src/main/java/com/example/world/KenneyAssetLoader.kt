@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
 import com.badlogic.gdx.graphics.g3d.model.Node
+import com.example.game.resolveGameAsset
 import com.example.network.AvatarStyle
 import com.example.network.DebugLogBuffer
 import net.mgsx.gltf.loaders.glb.GLBLoader
@@ -20,13 +21,16 @@ data class LoadedCharacterModel(
 
 /**
  * Loads genuine CC0 KayKit Adventurers animated GLB character models (and optional environment GLBs)
- * from app/src/main/assets/models/ using gdx-gltf.
+ * from the downloaded private game-content folder or app/src/main/assets/models/ using gdx-gltf.
  *
  * Adapts glTF PBR baseColor textures to libGDX DefaultShader Diffuse attributes so characters render
  * vividly with zero extra PBR shader cost, and trims duplicate hand-slot weapon meshes so each hero
  * wields a clean signature loadout.
  */
-class KenneyAssetLoader(private val fallback: LowPolyModelFactory) {
+class KenneyAssetLoader(
+    private val fallback: LowPolyModelFactory,
+    private val contentRootPath: () -> String = { "" }
+) {
 
     private val loadedSceneAssets = mutableListOf<SceneAsset>()
     private val characterCache = mutableMapOf<Int, LoadedCharacterModel>()
@@ -129,7 +133,7 @@ class KenneyAssetLoader(private val fallback: LowPolyModelFactory) {
 
     private fun tryLoadGlb(internalPath: String): Model? {
         return try {
-            val handle = Gdx.files.internal(internalPath)
+            val handle = resolveGameAsset(internalPath, contentRootPath())
             if (!handle.exists()) return null
             val asset = GLBLoader().load(handle)
             loadedSceneAssets.add(asset)

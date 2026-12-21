@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.GameHudSnapshot
 import com.example.game.GameInputState
+import com.example.network.GameContentUpdateManager
+import com.example.network.GameContentUpdateState
 import com.example.network.GitHubReleaseInfo
 import com.example.network.GitHubUpdateManager
 import com.example.network.HeroGear
@@ -19,8 +21,8 @@ import com.example.network.RoomProvider
 import com.example.network.RoomRepository
 import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
-import com.example.world.IslandWorldData
 import com.example.network.UpdateUiState
+import com.example.world.IslandWorldData
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,8 @@ data class AppUiState(
     val showGuideModal: Boolean = false,
     val pingMs: Long? = null,
     val showDebugOverlay: Boolean = false,
-    val debugLogs: List<String> = emptyList()
+    val debugLogs: List<String> = emptyList(),
+    val contentUpdateReady: Boolean = false
 )
 
 class AppViewModel @JvmOverloads constructor(
@@ -68,6 +71,7 @@ class AppViewModel @JvmOverloads constructor(
     val repository: RoomRepository = RoomProvider.createRepository(application)
     val voiceChat = com.example.network.VoiceChatManager(application)
     val updater = GitHubUpdateManager(application)
+    val contentUpdater = GameContentUpdateManager(application)
     val gameInput = GameInputState()
 
     private val initialGear = HeroGear(
@@ -89,6 +93,7 @@ class AppViewModel @JvmOverloads constructor(
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
     val voiceState: StateFlow<com.example.network.VoiceChatUiState> = voiceChat.state
     val updateState: StateFlow<UpdateUiState> = updater.state
+    val contentUpdateState: StateFlow<GameContentUpdateState> = contentUpdater.state
 
     private var openRoomsJob: Job? = null
     private var observeJob: Job? = null
@@ -104,7 +109,18 @@ class AppViewModel @JvmOverloads constructor(
             }
         }
         viewModelScope.launch {
-            updater.checkForUpdates(silentIfUpToDate = true)
+            try {
+                val contentDirectory = contentUpdater.updateAtStartup()
+                gameInput.contentRootPath = contentDirectory?.absolutePath.orEmpty()
+                contentUpdater.state.value.errorMessage?.let { message ->
+                    _uiState.update {
+                        it.copy(errorMessage = "Oyun dosyaları güncellenemedi: $message")
+                    }
+                }
+            } finally {
+                gameInput.contentReady = true
+                _uiState.update { it.copy(contentUpdateReady = true) }
+            }
         }
     }
 

@@ -323,6 +323,7 @@ private fun KesifAdasiRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val contentUpdateState by viewModel.contentUpdateState.collectAsStateWithLifecycle()
     var showSplash by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
@@ -485,11 +486,17 @@ private fun KesifAdasiRoot(
     }
 
     AnimatedVisibility(
-        visible = showSplash,
+        visible = showSplash || !state.contentUpdateReady,
         enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(380)),
         exit = fadeOut(tween(350))
     ) {
-        SplashOverlay()
+        SplashOverlay(
+            statusText = if (state.contentUpdateReady) {
+                "Ada seni bekliyor"
+            } else {
+                contentUpdateState.statusMessage
+            }
+        )
     }
 
     var lastCrashReport by remember {
@@ -538,7 +545,7 @@ private fun KesifAdasiRoot(
 }
 
 @Composable
-private fun SplashOverlay() {
+private fun SplashOverlay(statusText: String) {
     val pulse by rememberInfiniteTransition().animateFloat(
         initialValue = 0.97f,
         targetValue = 1.03f,
@@ -579,7 +586,7 @@ private fun SplashOverlay() {
                 color = CloudCream
             )
             Text(
-                text = "Ada seni bekliyor",
+                text = statusText,
                 style = MaterialTheme.typography.titleMedium,
                 color = CloudCream.copy(alpha = 0.82f),
                 textAlign = TextAlign.Center
@@ -590,7 +597,7 @@ private fun SplashOverlay() {
                 trackColor = LagoonBlue.copy(alpha = 0.55f)
             )
             Text(
-                text = "Yükleniyor",
+                text = "Güncel oyun dosyaları hazırlanıyor",
                 style = MaterialTheme.typography.labelLarge,
                 color = CloudCream.copy(alpha = 0.72f)
             )

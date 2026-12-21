@@ -23,3 +23,14 @@ clips are included in `app/src/main/assets/models/`.
 
 The island, water, sky, environmental props, particles, and lighting are
 procedurally generated in the project source and are not third-party assets.
+
+## In-app content updates
+
+Every push to `main` publishes the `app/src/main/assets/` files as a checksummed,
+pre-release GitHub asset pack. On app startup the game checks its manifest and
+downloads the pack only when its checksum changes. Downloaded audio and models
+are verified and stored in the app's private files directory; bundled files
+remain the offline fallback.
+
+This update mechanism changes game assets only. Kotlin/Android code and
+procedurally generated world/gameplay rules still require a new APK.
