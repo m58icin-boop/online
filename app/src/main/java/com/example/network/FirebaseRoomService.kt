@@ -350,9 +350,9 @@ class FirebaseRoomService(
 
         val clamped = state.copy(
             uid = uid,
-            x = state.x.coerceIn(-55f, 55f),
+            x = state.x.coerceIn(-250f, 250f),
             y = state.y.coerceIn(-4f, 18f),
-            z = state.z.coerceIn(-55f, 55f),
+            z = state.z.coerceIn(-250f, 250f),
             yaw = normalizeYaw(state.yaw),
             t = now
         )
@@ -496,12 +496,12 @@ class FirebaseRoomService(
         "bossHp" to m.bossHp.coerceIn(0, 10000),
         "bossMaxHp" to m.bossMaxHp.coerceIn(0, 10000),
         "bossWave" to m.bossWave.coerceIn(0, 99),
-        "bossX" to round2(m.bossX.coerceIn(-20f, 20f)),
-        "bossZ" to round2(m.bossZ.coerceIn(-20f, 20f)),
+        "bossX" to round2(m.bossX.coerceIn(-250f, 250f)),
+        "bossZ" to round2(m.bossZ.coerceIn(-250f, 250f)),
         "bossAttackId" to m.bossAttackId.coerceIn(-1, 2),
         "bossAttackTs" to m.bossAttackTs,
-        "bossAttackX" to round2(m.bossAttackX.coerceIn(-20f, 20f)),
-        "bossAttackZ" to round2(m.bossAttackZ.coerceIn(-20f, 20f)),
+        "bossAttackX" to round2(m.bossAttackX.coerceIn(-250f, 250f)),
+        "bossAttackZ" to round2(m.bossAttackZ.coerceIn(-250f, 250f)),
         "bossAttackRadius" to round2(m.bossAttackRadius.coerceIn(0f, 12f)),
         "bossAttackDamage" to m.bossAttackDamage.coerceIn(0, 500)
     )

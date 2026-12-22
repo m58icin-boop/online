@@ -198,6 +198,7 @@ class KesifAdasiGame(
     private val playerAnimNames = mutableMapOf<String, String>()
     private val interpolatedPlayers = mutableMapOf<String, PlayerNetState>()
     private val playersRenderScratch = mutableMapOf<String, PlayerNetState>()
+    private val companionInstances = mutableMapOf<String, ModelInstance>()
 
     // Live Menu Hero Showcase (selected KayKit GLB rendered crisp on the left pane)
     private var previewAvatarId: Int = -1
@@ -386,6 +387,7 @@ class KesifAdasiGame(
         playerAnimNames.clear()
         interpolatedPlayers.clear()
         playersRenderScratch.clear()
+        companionInstances.clear()
         playerShadowInstances.clear()
         previewAvatarId = -1
         previewHeroInstance = null
@@ -546,7 +548,7 @@ class KesifAdasiGame(
         plateBOn = ModelInstance(pOnModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
 
         // Layered birch trees, mossy boulders, ancient ruin pillars & flower bushes
-        val loadedTree = assetLoader.loadTreeOrFallback()
+        val loadedTree = assetLoader.loadTreeOrFallback(IslandWorldData.activeMap.id)
         val treeModel = if (loadedTree.isGltf) loadedTree.model else track(loadedTree.model)
         val rockModel = track(factory.createRock())
         IslandWorldData.props.forEach { prop ->
@@ -822,13 +824,14 @@ class KesifAdasiGame(
         if (inputState.consumeNextBossWave() && isHost) {
             val nextWave = (meta.bossWave.coerceAtLeast(1)) + 1
             val nextHp = bossHpForWave(nextWave)
+            val bossArena = IslandWorldData.bossArena
             val respawned = meta.copy(
                 status = RoomStatus.PLAYING,
                 bossWave = nextWave,
                 bossMaxHp = nextHp,
                 bossHp = nextHp,
-                bossX = 0f,
-                bossZ = -4.5f,
+                bossX = bossArena.centerX,
+                bossZ = bossArena.centerZ,
                 bossAttackId = -1,
                 bossAttackTs = 0L,
                 bossAttackDamage = 0,
@@ -840,9 +843,12 @@ class KesifAdasiGame(
             lastSyncedMeta = respawned
             lastHostSyncMs = nowMs
             networkScope.launch { repository.updateHostMeta(roomCode, respawned) }
-            effects3D.spawnBurst(0f, 2.2f, -4.5f, 0xFFEF4444, count = 42, speed = 8.4f)
+            effects3D.spawnBurst(bossArena.centerX, 2.2f, bossArena.centerZ, 0xFFEF4444, count = 42, speed = 8.4f)
             triggerCameraShake(0.45f, 0.5f)
-            showCombatToast("İskelet Lordu Lv.$nextWave geldi!", 2.0f)
+            showCombatToast(
+                "${BossVisual.forWave(nextWave, IslandWorldData.activeMap.id).titleTr} Lv.$nextWave geldi!",
+                2.0f
+            )
         }
 
         // All 4 cooperative roles are granted to every player simultaneously
@@ -1104,7 +1110,7 @@ class KesifAdasiGame(
         triggerTransitionEffects(meta)
 
         // 5. Update players, boss animation, lighting, particles, animations & camera
-        updateInterpolatedPlayers(dt, snapshot, selfStateNow)
+        updateInterpolatedPlayers(dt, snapshot, selfStateNow, meta)
         updateBossInstance(dt, meta)
         updateAnimations(dt, meta)
         updateCrystalLights(meta.crystalMask, elapsed)
@@ -1165,7 +1171,8 @@ class KesifAdasiGame(
             hudPushTimer = 0f
             val bubbles = buildProjectedBubbles()
             val showHint = idleHintTimer > 5f || prompt.helperHintTr != null || meta.litCrystalCount == 0
-            val hintMsg = prompt.helperHintTr ?: IslandWorldData.hintTextById(meta.activeHintId, meta)
+            val quest = IslandWorldData.questProgress(meta)
+            val hintMsg = prompt.helperHintTr ?: quest.objectiveTr
             onHudUpdate(
                 GameHudSnapshot(
                     litCrystals = meta.litCrystalCount,
@@ -1179,6 +1186,11 @@ class KesifAdasiGame(
                     interactPrompt = prompt,
                     hintMessageTr = hintMsg,
                     showHintCard = showHint,
+                    questTitleTr = quest.titleTr,
+                    questObjectiveTr = quest.objectiveTr,
+                    questCompletedCount = quest.completedCount,
+                    questTotalCount = quest.totalCount,
+                    questComplete = quest.isComplete,
                     isCompleted = meta.isBossDefeated || meta.status == RoomStatus.COMPLETED,
                     floatingBubbles = bubbles,
                     dashActive = dashTimer > 0f,
@@ -1191,7 +1203,7 @@ class KesifAdasiGame(
                     bossHp = meta.bossHp,
                     bossMaxHp = meta.bossMaxHp,
                     bossWave = meta.bossWave,
-                    bossNameTr = BossVisual.forWave(meta.bossWave).titleTr,
+                    bossNameTr = BossVisual.forWave(meta.bossWave, IslandWorldData.activeMap.id).titleTr,
                     bossMarker = buildBossScreenMarker(meta),
                     heroHp = localHeroHp,
                     heroMaxHp = heroMaxHp,
@@ -1303,6 +1315,9 @@ class KesifAdasiGame(
 
         if (includePlayers) {
             playerInstances.values.forEach { batch.render(it, environment) }
+            if ((meta.calmMask and 0b001) != 0) {
+                companionInstances.values.forEach { batch.render(it, environment) }
+            }
             if (meta.isBossActive || meta.isBossDefeated) {
                 bossInstance?.let { batch.render(it, environment) }
             }
@@ -1356,7 +1371,7 @@ class KesifAdasiGame(
             effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFEF4444, count = 48, speed = 9.0f)
             triggerCameraShake(0.55f, 0.62f)
             showCombatToast(
-                "💀 ${BossVisual.forWave(meta.bossWave).titleTr} ortaya çıktı!",
+                "💀 ${BossVisual.forWave(meta.bossWave, IslandWorldData.activeMap.id).titleTr} ortaya çıktı!",
                 2.4f
             )
         }
@@ -1368,22 +1383,28 @@ class KesifAdasiGame(
             effects3D.spawnBurst(meta.bossX, 1.6f, meta.bossZ, 0xFF2ECC71, count = 30, speed = 7.0f)
             triggerCameraShake(0.6f, 0.65f)
             val prevGear = inputState.heroGear
-            val upgraded = HeroGear(
+            val xpReward = 100 + meta.bossWave.coerceAtLeast(1) * 50
+            val upgraded = prevGear.copy(
                 weaponLv = prevGear.weaponLv + 1,
                 armorLv = prevGear.armorLv + 1,
                 vitalityLv = prevGear.vitalityLv + 1
-            )
+            ).gainExperience(xpReward)
             val loot = LootSummary(
                 bossWaveCleared = meta.bossWave,
                 weaponBonus = 1,
                 armorBonus = 1,
                 vitalityBonus = 1,
+                xpBonus = xpReward,
                 newGear = upgraded
             )
             inputState.heroGear = upgraded
             lastLootSummary = loot
             localHeroHp = upgraded.totalMaxHp(AvatarStyle.byId(initialAvatarId))
             onLootEarned(loot)
+            showCombatToast(
+                "Ödül: +$xpReward XP · Seviye ${upgraded.heroLevel}",
+                2.4f
+            )
         }
         prevBridgeMask = meta.bridgeMask
         prevCalmMask = meta.calmMask
@@ -1535,12 +1556,13 @@ class KesifAdasiGame(
         // Stage 2: When all 4 crystals are lit, summon the Shared Raid Boss!
         if (next.isAllCrystalsLit && next.bossWave == 0) {
             val hp = bossHpForWave(1)
+            val bossArena = IslandWorldData.bossArena
             next = next.copy(
                 bossWave = 1,
                 bossMaxHp = hp,
                 bossHp = hp,
-                bossX = 0f,
-                bossZ = -4.5f,
+                bossX = bossArena.centerX,
+                bossZ = bossArena.centerZ,
                 status = RoomStatus.PLAYING
             )
             processedNewAction = true
@@ -1548,6 +1570,7 @@ class KesifAdasiGame(
 
         // Boss AI: chase nearest player inside the central plaza arena
         if (next.isBossActive && allPlayers.isNotEmpty()) {
+            val bossArena = IslandWorldData.bossArena
             val target = allPlayers.minByOrNull { hypot(it.x - next.bossX, it.z - next.bossZ) }!!
             val dx = target.x - next.bossX
             val dz = target.z - next.bossZ
@@ -1555,8 +1578,14 @@ class KesifAdasiGame(
             if (dist > 2.6f) {
                 val speed = (2.1f + next.bossWave * 0.25f).coerceAtMost(3.6f)
                 val step = (speed * dt).coerceAtMost(dist)
-                val nx = (next.bossX + (dx / dist) * step).coerceIn(-12.5f, 12.5f)
-                val nz = (next.bossZ + (dz / dist) * step).coerceIn(-12.5f, 12.5f)
+                val nx = (next.bossX + (dx / dist) * step).coerceIn(
+                    bossArena.centerX - bossArena.halfWidth + 2.5f,
+                    bossArena.centerX + bossArena.halfWidth - 2.5f
+                )
+                val nz = (next.bossZ + (dz / dist) * step).coerceIn(
+                    bossArena.centerZ - bossArena.halfDepth + 2.5f,
+                    bossArena.centerZ + bossArena.halfDepth - 2.5f
+                )
                 next = next.copy(bossX = nx, bossZ = nz)
             }
         }
@@ -1621,13 +1650,14 @@ class KesifAdasiGame(
                     val allLit = (lit and 0b1111) == 0b1111
                     if (allLit && meta.bossWave == 0) {
                         val hp = bossHpForWave(1)
+                        val bossArena = IslandWorldData.bossArena
                         meta.copy(
                             crystalMask = lit,
                             bossWave = 1,
                             bossMaxHp = hp,
                             bossHp = hp,
-                            bossX = 0f,
-                            bossZ = -4.5f,
+                            bossX = bossArena.centerX,
+                            bossZ = bossArena.centerZ,
                             status = RoomStatus.PLAYING
                         )
                     } else {
@@ -1654,9 +1684,9 @@ class KesifAdasiGame(
 
     private fun updateBossInstance(dt: Float, meta: RoomMeta) {
         if (!meta.isBossActive && !meta.isBossDefeated) return
-        val bossVisual = BossVisual.forWave(meta.bossWave)
+        val bossVisual = BossVisual.forWave(meta.bossWave, IslandWorldData.activeMap.id)
         if (bossInstance == null || bossModelPath != bossVisual.modelPath) {
-            val loaded = assetLoader.loadBossOrFallback(meta.bossWave)
+            val loaded = assetLoader.loadBossOrFallback(meta.bossWave, IslandWorldData.activeMap.id)
             val created = ModelInstance(loaded.model)
             bossIsGltf = loaded.isGltf
             bossInstance = created
@@ -1744,7 +1774,8 @@ class KesifAdasiGame(
     private fun updateInterpolatedPlayers(
         dt: Float,
         snapshot: RoomSnapshot?,
-        selfState: PlayerNetState
+        selfState: PlayerNetState,
+        meta: RoomMeta
     ) {
         val playersMap = playersRenderScratch
         playersMap.clear()
@@ -1763,6 +1794,7 @@ class KesifAdasiGame(
                 playerAnimNames.remove(deadUid)
                 playerShadowInstances.remove(deadUid)
                 interpolatedPlayers.remove(deadUid)
+                companionInstances.remove(deadUid)
             }
         }
 
@@ -1854,6 +1886,24 @@ class KesifAdasiGame(
             playerShadowModel?.let { sModel ->
                 val sh = playerShadowInstances.getOrPut(uid) { ModelInstance(sModel) }
                 sh.transform.setToTranslation(ix, 0.05f, iz)
+            }
+
+            if ((meta.calmMask and 0b001) != 0) {
+                val companionModel = calmCreatureInstances[0]?.model
+                if (companionModel != null) {
+                    val companion = companionInstances.getOrPut(uid) { ModelInstance(companionModel) }
+                    val yawRadians = Math.toRadians(iyaw.toDouble())
+                    val companionX = ix - sin(yawRadians).toFloat() * 2.0f
+                    val companionZ = iz - cos(yawRadians).toFloat() * 2.0f
+                    companion.transform.idt()
+                    companion.transform.setToTranslation(
+                        companionX,
+                        abs(sin(elapsed * 3f + uid.hashCode() * 0.01f)) * 0.08f,
+                        companionZ
+                    )
+                    companion.transform.rotate(Vector3.Y, iyaw)
+                    companion.transform.scale(0.62f, 0.62f, 0.62f)
+                }
             }
         }
     }

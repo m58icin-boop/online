@@ -38,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -311,7 +312,7 @@ fun MenuScreen(
                             border = BorderStroke(1.dp, LagoonBlue.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "⚔️ Lv.${state.heroGear.weaponLv} · 🛡️ Lv.${state.heroGear.armorLv} · ❤️ Lv.${state.heroGear.vitalityLv}",
+                                text = "⭐ Lv.${state.heroGear.heroLevel} · ⚔️ ${state.heroGear.weaponLv} · 🛡️ ${state.heroGear.armorLv}",
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                                 color = DeepLagoonInk,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -367,6 +368,38 @@ fun MenuScreen(
                                 )
                             }
                         }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Kaşif deneyimi",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = DeepLagoonInk
+                            )
+                            Text(
+                                text = "${state.heroGear.heroXp}/${state.heroGear.xpToNextLevel} XP",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = DeepLagoonInk
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { state.heroGear.xpProgress },
+                            color = LagoonBlue,
+                            trackColor = Color(0xFFDCEBF2),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                        Text(
+                            text = "Boss ödülleri seviye, saldırı, zırh ve canını geliştirir.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            color = Color(0xFF4B6B7D)
+                        )
                     }
 
                     if (state.errorMessage != null) {

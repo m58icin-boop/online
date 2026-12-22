@@ -106,6 +106,15 @@ data class GuideTarget(
     val colorHex: Long
 )
 
+data class AdventureQuestProgress(
+    val titleTr: String,
+    val completedCount: Int,
+    val totalCount: Int,
+    val objectiveTr: String,
+    val nextStage: Int,
+    val isComplete: Boolean
+)
+
 object IslandWorldData {
 
     data class MapOption(
@@ -116,13 +125,23 @@ object IslandWorldData {
         val scaleX: Float,
         val scaleZ: Float,
         val tintHex: Long,
-        val tintAmount: Float
+        val tintAmount: Float,
+        val campaignTitleTr: String
     )
 
     val maps = listOf(
-        MapOption(0, "Zümrüt Ada", "Güneşli kıyılar ve yemyeşil yollar", 0xFF53C978, 1.45f, 1.45f, 0xFFFFFFFF, 0f),
-        MapOption(1, "Buzul Sırtı", "Geniş buz düzlükleri ve dar geçitler", 0xFF91D8F2, 1.60f, 1.38f, 0xFFB7E8F4, 0.48f),
-        MapOption(2, "Kızıl Krater", "Kızıl taşlar ve uzun lav kıyıları", 0xFFE86B3D, 1.38f, 1.60f, 0xFFB64C35, 0.52f)
+        MapOption(
+            0, "Zümrüt Ada", "Uçsuz yeşil kıyılar ve eski orman yolları",
+            0xFF53C978, 3.2f, 3.2f, 0xFFFFFFFF, 0f, "Kayıp Baharın Işığı"
+        ),
+        MapOption(
+            1, "Buzul Sırtı", "Uzak buz rafları ve fırtınalı geçitler",
+            0xFF91D8F2, 3.5f, 3.7f, 0xFFB7E8F4, 0.48f, "Buzulun Son Işığı"
+        ),
+        MapOption(
+            2, "Kızıl Krater", "Geniş lav düzlükleri ve parçalanmış kaldera",
+            0xFFE86B3D, 3.8f, 3.6f, 0xFFB64C35, 0.52f, "Kalderanın Kalbi"
+        )
     )
 
     @Volatile
@@ -408,6 +427,7 @@ object IslandWorldData {
 
     val activeMap: MapOption get() = activeMapValue
     val platforms: List<IslandPlatform> get() = activeGeometry.platforms
+    val bossArena: IslandPlatform get() = activeGeometry.platforms.first { it.id == "south_gold" }
     val bridges: List<BridgeSpot> get() = activeGeometry.bridges
     val southWalkway: IslandPlatform get() = activeGeometry.southWalkway
     val GATE_Z: Float get() = activeGeometry.gateZ
@@ -446,9 +466,34 @@ object IslandWorldData {
     }
 
     private fun buildGeometry(map: MapOption): Geometry {
-        fun point(x: Float, z: Float) = x * map.scaleX to z * map.scaleZ
+        fun point(x: Float, z: Float): Pair<Float, Float> {
+            val (offsetX, offsetZ) = when (map.id) {
+                1 -> when {
+                    x < -20f -> 0f to 7f
+                    z < -20f -> 8f to 0f
+                    x > 20f -> 0f to -7f
+                    else -> 0f to 0f
+                }
+                2 -> when {
+                    x < -20f -> 0f to -9f
+                    z < -20f -> -10f to 0f
+                    x > 20f -> 0f to 9f
+                    else -> 0f to 0f
+                }
+                else -> 0f to 0f
+            }
+            return (x + offsetX) * map.scaleX to (z + offsetZ) * map.scaleZ
+        }
         fun tint(color: Long) = tintHex(color, map.tintHex, map.tintAmount)
-        fun prop(item: PropPlacement) = item.copy(x = item.x * map.scaleX, z = item.z * map.scaleZ)
+        fun prop(item: PropPlacement): PropPlacement {
+            val (x, z) = point(item.x, item.z)
+            val treeScale = if (map.id == 0) 1f else 1.12f
+            return item.copy(
+                x = x,
+                z = z,
+                scale = item.scale * if (item.isTree) treeScale else 1f
+            )
+        }
         val scale = kotlin.math.sqrt(map.scaleX * map.scaleZ)
         val additionalProps = when (map.id) {
             1 -> listOf(
@@ -465,13 +510,64 @@ object IslandWorldData {
             )
             else -> emptyList()
         }
-        val mapProps = (baseProps + additionalProps).map { item ->
-            val themed = if (map.id == 0) item else item.copy(isTree = false)
-            prop(themed)
+        val islandCenters = listOf(
+            -35f to 0f,
+            0f to -35f,
+            35f to 0f,
+            0f to 35f
+        )
+        val groveProps = buildList {
+            islandCenters.forEachIndexed { islandIndex, (centerX, centerZ) ->
+                repeat(6) { index ->
+                    val radians = Math.toRadians((index * 60 + islandIndex * 13).toDouble())
+                    val radius = 8.1f
+                    add(
+                        PropPlacement(
+                            centerX + kotlin.math.cos(radians).toFloat() * radius,
+                            centerZ + kotlin.math.sin(radians).toFloat() * radius,
+                            0.78f + (index % 3) * 0.12f,
+                            ((index * 60 + islandIndex * 13) % 360).toFloat(),
+                            index % 3 != 0
+                        )
+                    )
+                }
+            }
+        }
+        val mapProps = (baseProps + groveProps + additionalProps).map(::prop)
+        val extraPlatforms = when (map.id) {
+            1 -> listOf(
+                IslandPlatform("ice_north_spur", 8f, -53f, 10.5f, 12f, 0xFFB4E5F5),
+                IslandPlatform("ice_east_shelf", 53f, -7f, 10f, 8f, 0xFF9BD9F5)
+            )
+            2 -> listOf(
+                IslandPlatform("caldera_west_rim", -53f, -9f, 10f, 12f, 0xFF9B4336),
+                IslandPlatform("caldera_south_rim", 8f, 53f, 12f, 10f, 0xFFE86B3D)
+            )
+            else -> emptyList()
+        }
+        val bridgeNames = when (map.id) {
+            1 -> listOf("Buz Yarığı", "Fırtına Geçidi", "Donmuş Raf")
+            2 -> listOf("Kül Kemer", "Magma Geçidi", "Lav Sırtı")
+            else -> listOf("Zümrüt Köprüsü", "Safir Köprüsü", "Yakut Köprüsü")
+        }
+        val crystalNamesAndColors: List<Pair<String, Long>> = when (map.id) {
+            1 -> listOf(
+                "Ayaz Çekirdeği" to 0xFF69D8D0,
+                "Fırtına Kristali" to 0xFF48A9F5,
+                "Buzul Kalbi" to 0xFF9B8AFB,
+                "Şafak Kristali" to 0xFFFFE6A6
+            )
+            2 -> listOf(
+                "Kül Çekirdeği" to 0xFFFF7B54,
+                "Magma Kristali" to 0xFFFF4D42,
+                "Alev Kalbi" to 0xFFE83E2F,
+                "Kaldera Kristali" to 0xFFFFC145
+            )
+            else -> emptyList()
         }
 
         return Geometry(
-            platforms = basePlatforms.map { p ->
+            platforms = (basePlatforms + extraPlatforms).map { p ->
                 val (x, z) = point(p.centerX, p.centerZ)
                 p.copy(
                     centerX = x,
@@ -484,6 +580,7 @@ object IslandWorldData {
             bridges = baseBridges.map { bridge ->
                 val (x, z) = point(bridge.centerX, bridge.centerZ)
                 bridge.copy(
+                    labelTr = bridgeNames[bridge.id],
                     centerX = x,
                     centerZ = z,
                     halfWidth = bridge.halfWidth * map.scaleX,
@@ -504,24 +601,67 @@ object IslandWorldData {
             gateHalfWidth = BASE_GATE_HALF_WIDTH * map.scaleX,
             plateA = basePlateA.let { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, radius = it.radius * scale) },
             plateB = basePlateB.let { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, radius = it.radius * scale) },
-            creatures = baseCreatures.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
-            puzzles = basePuzzles.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
-            crystals = baseCrystals.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ) },
-            lighthouseX = BASE_LIGHTHOUSE_X * map.scaleX,
-            lighthouseZ = BASE_LIGHTHOUSE_Z * map.scaleZ,
-            windmillX = BASE_WINDMILL_X * map.scaleX,
-            windmillZ = BASE_WINDMILL_Z * map.scaleZ,
-            dockX = BASE_DOCK_X * map.scaleX,
-            dockZ = BASE_DOCK_Z * map.scaleZ,
-            campfireX = BASE_CAMPFIRE_X * map.scaleX,
-            campfireZ = BASE_CAMPFIRE_Z * map.scaleZ,
-            signpostX = BASE_SIGNPOST_X * map.scaleX,
-            signpostZ = BASE_SIGNPOST_Z * map.scaleZ,
-            cottages = baseCottages.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, roofHex = tint(it.roofHex)) },
-            oakTrees = baseOakTrees.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, foliageHex = tint(it.foliageHex)) },
-            sailboats = baseSailboats.map { it.copy(x = it.x * map.scaleX, z = it.z * map.scaleZ, stripeHex = tint(it.stripeHex)) },
+            creatures = baseCreatures.map {
+                val (x, z) = point(it.x, it.z)
+                it.copy(
+                    x = x,
+                    z = z,
+                    nameTr = when (map.id) {
+                        1 -> "Kar Ayıcığı"
+                        2 -> "Kül Ayıcığı"
+                        else -> it.nameTr
+                    }
+                )
+            },
+            puzzles = basePuzzles.map {
+                val (x, z) = point(it.x, it.z)
+                it.copy(
+                    x = x,
+                    z = z,
+                    nameTr = when (map.id) {
+                        1 -> "Kadim Buz Rünü"
+                        2 -> "Kaldera Mührü"
+                        else -> it.nameTr
+                    }
+                )
+            },
+            crystals = baseCrystals.map { crystal ->
+                val (x, z) = point(crystal.x, crystal.z)
+                val theme = crystalNamesAndColors.getOrNull(crystal.id)
+                crystal.copy(
+                    x = x,
+                    z = z,
+                    nameTr = theme?.first ?: crystal.nameTr,
+                    colorHex = theme?.second ?: crystal.colorHex
+                )
+            },
+            lighthouseX = point(BASE_LIGHTHOUSE_X, BASE_LIGHTHOUSE_Z).first,
+            lighthouseZ = point(BASE_LIGHTHOUSE_X, BASE_LIGHTHOUSE_Z).second,
+            windmillX = point(BASE_WINDMILL_X, BASE_WINDMILL_Z).first,
+            windmillZ = point(BASE_WINDMILL_X, BASE_WINDMILL_Z).second,
+            dockX = point(BASE_DOCK_X, BASE_DOCK_Z).first,
+            dockZ = point(BASE_DOCK_X, BASE_DOCK_Z).second,
+            campfireX = point(BASE_CAMPFIRE_X, BASE_CAMPFIRE_Z).first,
+            campfireZ = point(BASE_CAMPFIRE_X, BASE_CAMPFIRE_Z).second,
+            signpostX = point(BASE_SIGNPOST_X, BASE_SIGNPOST_Z).first,
+            signpostZ = point(BASE_SIGNPOST_X, BASE_SIGNPOST_Z).second,
+            cottages = baseCottages.map {
+                val (x, z) = point(it.x, it.z)
+                it.copy(x = x, z = z, roofHex = tint(it.roofHex))
+            },
+            oakTrees = baseOakTrees.map {
+                val (x, z) = point(it.x, it.z)
+                it.copy(x = x, z = z, foliageHex = tint(it.foliageHex))
+            },
+            sailboats = baseSailboats.map {
+                val (x, z) = point(it.x, it.z)
+                it.copy(x = x, z = z, stripeHex = tint(it.stripeHex))
+            },
             props = mapProps,
-            cloudPositions = baseCloudPositions.map { Triple(it.first * map.scaleX, it.second, it.third * map.scaleZ) },
+            cloudPositions = baseCloudPositions.map {
+                val (x, z) = point(it.first, it.third)
+                Triple(x, it.second, z)
+            },
             ruinPillars = baseRuinPillars.map(::prop),
             flowerBushes = baseFlowerBushes.map(::prop),
             seaStacks = baseSeaStacks.map(::prop)
@@ -699,52 +839,75 @@ object IslandWorldData {
         )
     }
 
+    fun questProgress(meta: RoomMeta): AdventureQuestProgress {
+        val stage = when {
+            (meta.bridgeMask and 0b001) == 0 -> 0
+            (meta.crystalMask and 0b0001) == 0 -> 1
+            (meta.bridgeMask and 0b010) == 0 -> 2
+            (meta.calmMask and 0b001) == 0 -> 3
+            (meta.crystalMask and 0b0010) == 0 -> 4
+            (meta.bridgeMask and 0b100) == 0 -> 5
+            (meta.calmMask and 0b010) == 0 -> 6
+            (meta.crystalMask and 0b0100) == 0 -> 7
+            !meta.gateOpen -> 8
+            (meta.crystalMask and 0b1000) == 0 -> 9
+            !meta.isBossDefeated -> 10
+            else -> 11
+        }
+        val completed = Integer.bitCount(meta.bridgeMask and 0b111) +
+            Integer.bitCount(meta.calmMask and 0b011) +
+            Integer.bitCount(meta.crystalMask and 0b1111) +
+            (if (meta.gateOpen) 1 else 0) +
+            (if (meta.isBossDefeated) 1 else 0)
+        val objective = when (stage) {
+            0 -> "${bridges[0].labelTr} kurun ve ilk adaya ulaşın."
+            1 -> "${crystals[0].nameTr} yanında etkileşim düğmesine basın."
+            2 -> "${bridges[1].labelTr} kurup yeni kıyıya geçin."
+            3 -> "${creatures.first().nameTr} ile barışın."
+            4 -> "${crystals[1].nameTr} ışığını uyandırın."
+            5 -> "${bridges[2].labelTr} kurun ve dış bölgeyi açın."
+            6 -> "${puzzles.first().nameTr} üzerindeki işareti çözün."
+            7 -> "${crystals[2].nameTr} ışığını uyandırın."
+            8 -> "İki oyuncu ayrı güneş levhalarına aynı anda bassın."
+            9 -> "Kapının ötesindeki ${crystals[3].nameTr} kristalini yakın."
+            10 -> if (meta.isBossActive) {
+                "${BossVisual.forWave(meta.bossWave, activeMap.id).titleTr} ile birlikte savaşın."
+            } else {
+                "Dört kristali tamamlayıp son koruyucuyu çağırın."
+            }
+            else -> "Sefer tamamlandı! Ödülleriniz karakter gelişimine eklendi."
+        }
+        return AdventureQuestProgress(
+            titleTr = activeMap.campaignTitleTr,
+            completedCount = completed.coerceIn(0, 11),
+            totalCount = 11,
+            objectiveTr = objective,
+            nextStage = stage,
+            isComplete = stage == 11
+        )
+    }
+
     fun findNextGuideTarget(meta: RoomMeta): GuideTarget? {
-        return when {
-            meta.isBossActive -> GuideTarget(meta.bossX, meta.bossZ, "💀", 0xFFEF4444)
-            meta.isAllCrystalsLit -> null
-            (meta.bridgeMask and 0b001) == 0 -> GuideTarget(-21.5f, 0f, "🔨", 0xFFFFB703)
-            (meta.crystalMask and 0b0001) == 0 -> GuideTarget(-36.5f, 0f, "💚", 0xFF2ECC71)
-            (meta.bridgeMask and 0b010) == 0 -> GuideTarget(0f, -21.5f, "🔨", 0xFFFFB703)
-            (meta.calmMask and 0b001) == 0 -> GuideTarget(0f, -30.5f, "💚", 0xFF2ECC71)
-            (meta.crystalMask and 0b0010) == 0 -> GuideTarget(0f, -37.2f, "💙", 0xFF2EC4F1)
-            (meta.bridgeMask and 0b100) == 0 -> GuideTarget(21.5f, 0f, "🔨", 0xFFFFB703)
-            (meta.calmMask and 0b010) == 0 -> GuideTarget(30.5f, 0f, "🔮", 0xFFA855F7)
-            (meta.crystalMask and 0b0100) == 0 -> GuideTarget(37.2f, 0f, "❤️", 0xFFFF595E)
-            !meta.gateOpen -> if (!meta.plateA) {
+        return when (questProgress(meta).nextStage) {
+            0 -> bridges[0].let { GuideTarget(it.centerX, it.centerZ, "🔨", 0xFFFFB703) }
+            1 -> crystals[0].let { GuideTarget(it.x, it.z, "✨", it.colorHex) }
+            2 -> bridges[1].let { GuideTarget(it.centerX, it.centerZ, "🔨", 0xFFFFB703) }
+            3 -> creatures.first().let { GuideTarget(it.x, it.z, "💚", 0xFF2ECC71) }
+            4 -> crystals[1].let { GuideTarget(it.x, it.z, "✨", it.colorHex) }
+            5 -> bridges[2].let { GuideTarget(it.centerX, it.centerZ, "🔨", 0xFFFFB703) }
+            6 -> puzzles.first().let { GuideTarget(it.x, it.z, "🔮", 0xFFA855F7) }
+            7 -> crystals[2].let { GuideTarget(it.x, it.z, "✨", it.colorHex) }
+            8 -> if (!meta.plateA) {
                 GuideTarget(plateA.x, plateA.z, "🟡", 0xFFFFD166)
             } else {
                 GuideTarget(plateB.x, plateB.z, "🟡", 0xFFFFD166)
             }
-            (meta.crystalMask and 0b1000) == 0 -> GuideTarget(0f, 36.2f, "💛", 0xFFFFCA3A)
+            9 -> crystals[3].let { GuideTarget(it.x, it.z, "✨", it.colorHex) }
+            10 -> GuideTarget(meta.bossX, meta.bossZ, "💀", 0xFFEF4444)
             else -> null
         }
     }
 
-    fun hintTextById(hintId: Int, meta: RoomMeta): String {
-        return when {
-            meta.isBossDefeated -> "Zafer! İskelet Lordu yenildi — yeni silah ve zırh kazandın! 🎉"
-            meta.isBossActive -> "Ortak Canavar çıktı! İskelet Lordu'nu birlikte yenip silah & zırh kazanın! 💀"
-            hintId == 2 || (meta.bridgeMask and 0b001) == 0 ->
-                "İpucu: Batıdaki köprüyü kur ve 4 kristali yakıp İskelet Lordu'nu çağır! 🔨"
-            (meta.crystalMask and 0b0001) == 0 ->
-                "İpucu: Zümrüt Köprüsü hazır! Karşıya geçip yeşil kristali yak. ✨"
-            (meta.bridgeMask and 0b010) == 0 ->
-                "İpucu: Kuzeydeki Safir Köprüsünü kur ve ayıcığı sakinleştir! 💚"
-            (meta.calmMask and 0b001) == 0 ->
-                "İpucu: Bulut Ayıcığını sakinleştirip Safir Kristali yak! 💚"
-            (meta.crystalMask and 0b0010) == 0 ->
-                "İpucu: Safir Kristal sizi bekliyor! Mavi kristalin yanına git. ✨"
-            (meta.bridgeMask and 0b100) == 0 ->
-                "İpucu: Doğudaki Yakut Köprüsünü kur, Bilgelik Taşına ulaş! 🔮"
-            (meta.calmMask and 0b010) == 0 ->
-                "İpucu: Bilgelik Taşını çözüp Yakut Kristali yak! 🔮"
-            (meta.crystalMask and 0b0100) == 0 ->
-                "İpucu: Yakut Kristal açıldı! Kırmızı kristale yürüyüp yak. ✨"
-            !meta.gateOpen ->
-                "İpucu: Güneydeki Güneş Kapısı için iki sarı düğmeye aynı anda basın! 🟡"
-            else ->
-                "İpucu: Güneş Kapısı açık! Altın Kristali yakıp macerayı bitirin! 🌟"
-        }
-    }
+    fun hintTextById(hintId: Int, meta: RoomMeta): String =
+        questProgress(meta).objectiveTr
 }

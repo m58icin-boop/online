@@ -57,8 +57,8 @@ class KenneyAssetLoader(
 
     private val bossCache = mutableMapOf<String, LoadedModel>()
 
-    fun loadBossOrFallback(wave: Int): LoadedModel {
-        val visual = BossVisual.forWave(wave)
+    fun loadBossOrFallback(wave: Int, mapId: Int): LoadedModel {
+        val visual = BossVisual.forWave(wave, mapId)
         bossCache[visual.modelPath]?.let { return it }
 
         var gltfModel = tryLoadGlb(visual.modelPath)
@@ -87,12 +87,29 @@ class KenneyAssetLoader(
         return loaded
     }
 
-    fun loadTreeOrFallback(): LoadedModel {
+    fun loadTreeOrFallback(mapId: Int): LoadedModel {
         val model = tryLoadGlb("models/BirchTree_1.glb")
         if (model == null) {
             return LoadedModel(fallback.createPineTree(), isGltf = false)
         }
         adaptPbrMaterialsForDefaultShader(model)
+        val foliageTint = when (mapId) {
+            1 -> floatArrayOf(0.7f, 0.9f, 1f)
+            2 -> floatArrayOf(1f, 0.58f, 0.38f)
+            else -> null
+        }
+        if (foliageTint != null) {
+            model.materials.forEach { material ->
+                val tint = if (material.id.contains("Leaves", ignoreCase = true)) {
+                    foliageTint
+                } else {
+                    floatArrayOf(0.86f, 0.76f, 0.65f)
+                }
+                material.set(
+                    ColorAttribute.createDiffuse(tint[0], tint[1], tint[2], 1f)
+                )
+            }
+        }
         DebugLogBuffer.log("GFX", "Quaternius çevre modeli yüklendi: BirchTree_1.glb")
         return LoadedModel(model, isGltf = true)
     }

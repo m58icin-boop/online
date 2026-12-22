@@ -481,6 +481,68 @@ fun GameHudOverlay(
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                         color = if (hud.heroShieldActive) LagoonBlue else CloudCream
                     )
+                    Text(
+                        text = "⭐ ${hud.heroGear.heroLevel}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = SunAmber
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GlassDark,
+                border = BorderStroke(1.5.dp, Color(hud.guideColorHex.toInt()).copy(alpha = 0.9f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 98.dp)
+                    .width(260.dp)
+                    .testTag("quest_progress_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📜 ${hud.questTitleTr}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = CloudCream,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${hud.questCompletedCount}/${hud.questTotalCount}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
+                            color = SunAmber
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = {
+                            if (hud.questTotalCount > 0) {
+                                hud.questCompletedCount.toFloat() / hud.questTotalCount
+                            } else {
+                                0f
+                            }
+                        },
+                        color = Color(hud.guideColorHex.toInt()),
+                        trackColor = Color(0x66FFFFFF),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                    Text(
+                        text = hud.questObjectiveTr,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        color = CloudCream.copy(alpha = 0.9f),
+                        maxLines = 2
+                    )
                 }
             }
 
@@ -491,7 +553,7 @@ fun GameHudOverlay(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 108.dp)
+                    .padding(top = 178.dp)
             ) {
                 DebugOverlayPanel(
                     state = state,

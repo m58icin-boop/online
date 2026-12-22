@@ -77,7 +77,9 @@ class AppViewModel @JvmOverloads constructor(
     private val initialGear = HeroGear(
         weaponLv = prefs.getInt("weaponLv", 1).coerceAtLeast(1),
         armorLv = prefs.getInt("armorLv", 1).coerceAtLeast(1),
-        vitalityLv = prefs.getInt("vitalityLv", 1).coerceAtLeast(1)
+        vitalityLv = prefs.getInt("vitalityLv", 1).coerceAtLeast(1),
+        heroLevel = prefs.getInt("heroLevel", 1).coerceIn(1, 99),
+        heroXp = prefs.getInt("heroXp", 0).coerceAtLeast(0)
     )
 
     private val _uiState = MutableStateFlow(
@@ -512,6 +514,8 @@ class AppViewModel @JvmOverloads constructor(
             .putInt("weaponLv", gear.weaponLv)
             .putInt("armorLv", gear.armorLv)
             .putInt("vitalityLv", gear.vitalityLv)
+            .putInt("heroLevel", gear.heroLevel)
+            .putInt("heroXp", gear.heroXp)
             .apply()
         gameInput.heroGear = gear
         _uiState.update { it.copy(heroGear = gear) }

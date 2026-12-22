@@ -228,11 +228,32 @@ data class AvatarStyle(
 data class HeroGear(
     val weaponLv: Int = 1,
     val armorLv: Int = 1,
-    val vitalityLv: Int = 1
+    val vitalityLv: Int = 1,
+    val heroLevel: Int = 1,
+    val heroXp: Int = 0
 ) {
-    fun totalAttack(style: AvatarStyle): Int = style.baseAttack + (weaponLv - 1) * 6
-    fun totalArmor(style: AvatarStyle): Int = style.baseArmor + (armorLv - 1) * 3
-    fun totalMaxHp(style: AvatarStyle): Int = style.baseHp + (vitalityLv - 1) * 25
+    val xpToNextLevel: Int get() = heroLevel.coerceIn(1, 99) * 100
+    val xpProgress: Float get() = (heroXp.toFloat() / xpToNextLevel).coerceIn(0f, 1f)
+
+    fun gainExperience(amount: Int): HeroGear {
+        var level = heroLevel.coerceIn(1, 99)
+        var xp = heroXp.coerceAtLeast(0) + amount.coerceAtLeast(0)
+        while (level < 99 && xp >= level * 100) {
+            xp -= level * 100
+            level += 1
+        }
+        if (level == 99) xp = 0
+        return copy(heroLevel = level, heroXp = xp)
+    }
+
+    fun totalAttack(style: AvatarStyle): Int =
+        style.baseAttack + (weaponLv - 1) * 6 + (heroLevel - 1) * 2
+
+    fun totalArmor(style: AvatarStyle): Int =
+        style.baseArmor + (armorLv - 1) * 3 + (heroLevel - 1) / 2
+
+    fun totalMaxHp(style: AvatarStyle): Int =
+        style.baseHp + (vitalityLv - 1) * 25 + (heroLevel - 1) * 8
 }
 
 data class LootSummary(
@@ -240,6 +261,7 @@ data class LootSummary(
     val weaponBonus: Int = 1,
     val armorBonus: Int = 1,
     val vitalityBonus: Int = 1,
+    val xpBonus: Int = 0,
     val newGear: HeroGear = HeroGear()
 )
 

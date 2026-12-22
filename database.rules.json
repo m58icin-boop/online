@@ -67,10 +67,10 @@
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
           },
           "bossX": {
-            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+            ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
           },
           "bossZ": {
-            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+            ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
           },
           "bossAttackId": {
             ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 2"
@@ -79,10 +79,10 @@
             ".validate": "newData.isNumber()"
           },
           "bossAttackX": {
-            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+            ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
           },
           "bossAttackZ": {
-            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+            ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
           },
           "bossAttackRadius": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12"
@@ -109,13 +109,13 @@
               ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
             },
             "x": {
-              ".validate": "newData.isNumber() && newData.val() >= -60 && newData.val() <= 60"
+              ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
             },
             "y": {
               ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 20"
             },
             "z": {
-              ".validate": "newData.isNumber() && newData.val() >= -60 && newData.val() <= 60"
+              ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"
             },
             "yaw": {
               ".validate": "newData.isNumber() && newData.val() >= -360 && newData.val() <= 360"
