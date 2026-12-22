@@ -1938,6 +1938,7 @@ class KesifAdasiGame(
         val height = if (meta.isAllCrystalsLit) 14.5f else 9.4f
         val targetX = localPos.x - sin(camYawRad).toFloat() * dist
         val targetZ = localPos.z + cos(camYawRad).toFloat() * dist
+        val lookAhead = 3.2f
         val smooth = (dt * 7.2f).coerceIn(0f, 1f)
         camera.position.x += (targetX - camera.position.x) * smooth
         camera.position.y += (height - camera.position.y) * smooth
@@ -1949,7 +1950,11 @@ class KesifAdasiGame(
             sx = (Random.nextFloat() - 0.5f) * shakeIntensity
             sy = (Random.nextFloat() - 0.5f) * shakeIntensity
         }
-        camera.lookAt(localPos.x + sx, 1.4f + sy, localPos.z)
+        camera.lookAt(
+            localPos.x + sin(camYawRad).toFloat() * lookAhead + sx,
+            1.4f + sy,
+            localPos.z - cos(camYawRad).toFloat() * lookAhead
+        )
         camera.up.set(Vector3.Y)
         camera.update()
     }
