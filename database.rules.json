@@ -178,6 +178,31 @@
           ".validate": false
         }
       }
+    },
+    "liveRooms": {
+      ".read": "auth != null",
+      "$roomId": {
+        ".read": "auth != null",
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid",
+            ".validate": "!newData.exists() || (newData.hasChildren(['userId', 'displayName', 'colorIndex', 'posX', 'posY', 'hp', 'maxHp', 'level', 'score', 'kills', 'pvpWins', 'alive', 'facingRight', 'attackPulse', 'attackAngle', 'updatedAt']) && newData.child('userId').val() == $uid && newData.child('posX').val() >= -2000 && newData.child('posX').val() <= 2000 && newData.child('posY').val() >= -2000 && newData.child('posY').val() <= 2000 && newData.child('hp').val() >= 0 && newData.child('hp').val() <= 50000)"
+          }
+        },
+        "voice": {
+          ".read": "auth != null",
+          "$clipId": {
+            ".write": "auth != null && (!newData.exists() ? data.child('senderId').val() == auth.uid : newData.child('senderId').val() == auth.uid)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['senderId', 'senderName', 'audioBase64', 'durationMs', 'createdAt']) && newData.child('senderId').val() == auth.uid && newData.child('audioBase64').val().length >= 16 && newData.child('audioBase64').val().length <= 48000 && newData.child('durationMs').val() >= 100 && newData.child('durationMs').val() <= 4000)"
+          }
+        },
+        "boss": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('liveRooms').child($roomId).child('players').child(auth.uid).exists()",
+          ".validate": "!newData.exists() || (newData.hasChildren(['stage', 'towerFloor', 'bossEngaged', 'bossHp', 'bossMaxHp', 'updatedAt']) && newData.child('bossHp').val() >= 0 && newData.child('bossHp').val() <= 1000000)"
+        }
+      }
     }
   }
 }
