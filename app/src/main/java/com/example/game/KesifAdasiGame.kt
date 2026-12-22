@@ -61,6 +61,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.tan
 import kotlin.random.Random
 
 /**
@@ -305,6 +306,7 @@ class KesifAdasiGame(
     private var lastEngineError: String? = null
 
     private val projectedPos = Vector3()
+    private val mobaCameraPitchTangent = tan(Math.toRadians(50.0)).toFloat()
 
     override fun create() {
         camera = PerspectiveCamera(50f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat())
@@ -2033,14 +2035,9 @@ class KesifAdasiGame(
     private fun updateCamera(dt: Float, meta: RoomMeta) {
         val camYawRad = Math.toRadians(inputState.cameraYawOffset.toDouble())
         val dist = if (meta.isAllCrystalsLit) 24.0f else 15.0f
-        val height = if (meta.isAllCrystalsLit) 14.5f else 9.4f
         val targetX = localPos.x - sin(camYawRad).toFloat() * dist
         val targetZ = localPos.z + cos(camYawRad).toFloat() * dist
         val lookAhead = 3.2f
-        val smooth = (dt * 7.2f).coerceIn(0f, 1f)
-        camera.position.x += (targetX - camera.position.x) * smooth
-        camera.position.y += (height - camera.position.y) * smooth
-        camera.position.z += (targetZ - camera.position.z) * smooth
 
         var sx = 0f
         var sy = 0f
@@ -2048,9 +2045,15 @@ class KesifAdasiGame(
             sx = (Random.nextFloat() - 0.5f) * shakeIntensity
             sy = (Random.nextFloat() - 0.5f) * shakeIntensity
         }
+        val lookAtY = 1.4f + sy
+        val height = lookAtY + (dist + lookAhead) * mobaCameraPitchTangent
+        val smooth = (dt * 7.2f).coerceIn(0f, 1f)
+        camera.position.x += (targetX - camera.position.x) * smooth
+        camera.position.y += (height - camera.position.y) * smooth
+        camera.position.z += (targetZ - camera.position.z) * smooth
         camera.lookAt(
             localPos.x + sin(camYawRad).toFloat() * lookAhead + sx,
-            1.4f + sy,
+            lookAtY,
             localPos.z - cos(camYawRad).toFloat() * lookAhead
         )
         camera.up.set(Vector3.Y)
