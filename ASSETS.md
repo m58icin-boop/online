@@ -23,8 +23,8 @@ packaged under `app/src/main/res/font/`. Character models and their animation
 clips are included in `app/src/main/assets/models/`.
 The shared boss rotates between three original KayKit skeleton variants by wave.
 These CC0 assets are original alternatives, not copied from Mobile Legends: Bang Bang.
-The Mage and Rogue variants are excluded from the APK and fetched by the existing
-content updater; if they are unavailable, the bundled Warrior remains the fallback.
+The Mage and Rogue variants are bundled for a reliable first launch; later model
+replacements can still be delivered by the existing content updater.
 
 The island, water, sky, environmental props, particles, and lighting are
 procedurally generated in the project source and are not third-party assets.

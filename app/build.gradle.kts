@@ -13,11 +13,6 @@ plugins {
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
-  androidResources {
-    ignoreAssetsPattern =
-      "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>:CVS:thumbs.db:picasa.ini:*.scc:*~:" +
-        "models/Skeleton_Mage.glb:models/Skeleton_Rogue.glb"
-  }
 
   defaultConfig {
     applicationId = "com.aistudio.starvale.mmoqrz"
