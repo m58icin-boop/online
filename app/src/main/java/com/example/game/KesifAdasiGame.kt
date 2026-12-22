@@ -1976,37 +1976,37 @@ class KesifAdasiGame(
                 isSelf = p.uid == selfUid
             )
         }
+    }
 
-        private fun buildBossScreenMarker(meta: RoomMeta): BossScreenMarker? {
-            if (!meta.isBossActive || Gdx.graphics.width <= 0 || Gdx.graphics.height <= 0) return null
+    private fun buildBossScreenMarker(meta: RoomMeta): BossScreenMarker? {
+        if (!meta.isBossActive || Gdx.graphics.width <= 0 || Gdx.graphics.height <= 0) return null
 
-            projectedPos.set(bossRenderX, 4.1f, bossRenderZ)
-            camera.project(projectedPos)
+        projectedPos.set(bossRenderX, 4.1f, bossRenderZ)
+        camera.project(projectedPos)
 
-            val width = Gdx.graphics.width.toFloat()
-            val height = Gdx.graphics.height.toFloat()
-            val rawX = projectedPos.x / width
-            val rawY = 1f - projectedPos.y / height
-            val inFront = projectedPos.z in 0f..1f
-            val bearing = Math.toDegrees(
-                atan2(
-                    (bossRenderX - camera.position.x).toDouble(),
-                    (bossRenderZ - camera.position.z).toDouble()
-                ) - atan2(camera.direction.x.toDouble(), camera.direction.z.toDouble())
-            ).toFloat()
-            val relativeBearing = ((bearing + 540f) % 360f) - 180f
-            val onScreen = inFront && rawX in 0.05f..0.95f && rawY in 0.08f..0.92f
+        val width = Gdx.graphics.width.toFloat()
+        val height = Gdx.graphics.height.toFloat()
+        val rawX = projectedPos.x / width
+        val rawY = 1f - projectedPos.y / height
+        val inFront = projectedPos.z in 0f..1f
+        val bearing = Math.toDegrees(
+            atan2(
+                (bossRenderX - camera.position.x).toDouble(),
+                (bossRenderZ - camera.position.z).toDouble()
+            ) - atan2(camera.direction.x.toDouble(), camera.direction.z.toDouble())
+        ).toFloat()
+        val relativeBearing = ((bearing + 540f) % 360f) - 180f
+        val onScreen = inFront && rawX in 0.05f..0.95f && rawY in 0.08f..0.92f
 
-            return BossScreenMarker(
-                screenX = if (inFront) rawX.coerceIn(0.06f, 0.94f) else {
-                    if (relativeBearing >= 0f) 0.9f else 0.1f
-                },
-                screenY = if (inFront) rawY.coerceIn(0.08f, 0.92f) else 0.12f,
-                isOnScreen = onScreen,
-                bearingDeg = relativeBearing,
-                distance = hypot(bossRenderX - localPos.x, bossRenderZ - localPos.z)
-            )
-        }
+        return BossScreenMarker(
+            screenX = if (inFront) rawX.coerceIn(0.06f, 0.94f) else {
+                if (relativeBearing >= 0f) 0.9f else 0.1f
+            },
+            screenY = if (inFront) rawY.coerceIn(0.08f, 0.92f) else 0.12f,
+            isOnScreen = onScreen,
+            bearingDeg = relativeBearing,
+            distance = hypot(bossRenderX - localPos.x, bossRenderZ - localPos.z)
+        )
     }
 
     private fun renderMenuHeroPreview(dt: Float) {
