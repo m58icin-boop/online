@@ -3,15 +3,18 @@ package com.example.game
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.VertexAttributes
+import com.badlogic.gdx.graphics.g3d.Environment
 import com.badlogic.gdx.graphics.g3d.Material
 import com.badlogic.gdx.graphics.g3d.Model
-import com.badlogic.gdx.graphics.g3d.ModelBatch
 import com.badlogic.gdx.graphics.g3d.ModelInstance
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
 import com.badlogic.gdx.math.Vector3
 import com.example.world.IslandWorldData
+import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRFloatAttribute
+import net.mgsx.gltf.scene3d.scene.SceneManager
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -174,8 +177,22 @@ class Effects3D {
     }
 
     private fun track(m: Model): Model {
+        m.materials.forEach { material ->
+            if (!material.has(PBRColorAttribute.BaseColorFactor)) {
+                val diffuse = material.get(ColorAttribute.Diffuse) as? ColorAttribute
+                material.set(PBRColorAttribute.createBaseColorFactor(diffuse?.color ?: Color.WHITE.cpy()))
+            }
+            if (!material.has(PBRFloatAttribute.Roughness)) {
+                material.set(PBRFloatAttribute.createRoughness(0.82f))
+            }
+        }
         models.add(m)
         return m
+    }
+
+    private fun setDiffuseColor(material: Material, color: Color) {
+        material.set(ColorAttribute.createDiffuse(color))
+        material.set(PBRColorAttribute.createBaseColorFactor(color))
     }
 
     private fun createWarningDisc(diffuse: Color, emissive: Color): Model =
@@ -210,7 +227,7 @@ class Effects3D {
             val vz = sin(phi) * sin(theta) * mag
             val inst = ModelInstance(sparkModel)
             inst.materials.firstOrNull()?.apply {
-                set(ColorAttribute.createDiffuse(col))
+                setDiffuseColor(this, col)
                 set(ColorAttribute.createEmissive(col))
             }
             particles.add(
@@ -230,7 +247,7 @@ class Effects3D {
         // Expanding volumetric shockwave ring
         val ringInst = ModelInstance(ringModel)
         ringInst.materials.firstOrNull()?.apply {
-            set(ColorAttribute.createDiffuse(col))
+            setDiffuseColor(this, col)
             set(ColorAttribute.createEmissive(col))
         }
         ringInst.transform.setToTranslation(x, 0.28f, z)
@@ -343,7 +360,7 @@ class Effects3D {
         val col = hexToColor(colorHex)
         val inst = ModelInstance(sparkModel)
         inst.materials.firstOrNull()?.apply {
-            set(ColorAttribute.createDiffuse(col))
+            setDiffuseColor(this, col)
             set(ColorAttribute.createEmissive(col))
         }
         particles.add(
@@ -384,7 +401,7 @@ class Effects3D {
                     val col = hexToColor(c.colorHex)
                     val inst = ModelInstance(sparkModel)
                     inst.materials.firstOrNull()?.apply {
-                        set(ColorAttribute.createDiffuse(col))
+                        setDiffuseColor(this, col)
                         set(ColorAttribute.createEmissive(col))
                     }
                     particles.add(
@@ -412,7 +429,7 @@ class Effects3D {
                 val col = hexToColor(0xFF2ECC71)
                 val inst = ModelInstance(sparkModel)
                 inst.materials.firstOrNull()?.apply {
-                    set(ColorAttribute.createDiffuse(col))
+                    setDiffuseColor(this, col)
                     set(ColorAttribute.createEmissive(col))
                 }
                 particles.add(
@@ -507,9 +524,10 @@ class Effects3D {
         }
     }
 
-    fun render(batch: ModelBatch, crystalMask: Int, elapsed: Float) {
+    fun render(sceneManager: SceneManager, environment: Environment, crystalMask: Int, elapsed: Float) {
+        val batch = sceneManager.getBatch()
         // Ambient sun motes
-        fireflyInstances.forEach { (inst, _, _) -> batch.render(inst) }
+        fireflyInstances.forEach { (inst, _, _) -> batch.render(inst, environment) }
 
         // Vertical sky light beams & conduits for every ignited crystal
         IslandWorldData.crystals.forEach { c ->
@@ -519,19 +537,19 @@ class Effects3D {
                     beam.transform.idt()
                     beam.transform.setToTranslation(c.x, 14f, c.z)
                     beam.transform.scale(pulse, 1f, pulse)
-                    batch.render(beam)
+                    batch.render(beam, environment)
                 }
                 conduitModels[c.id]?.let { conduit ->
-                    batch.render(conduit)
+                    batch.render(conduit, environment)
                 }
             }
         }
 
         // Expanding shockwaves & particles
-        shockwaves.forEach { (inst, _, _) -> batch.render(inst) }
-        warningRings.forEach { batch.render(it.instance) }
-        warningBeams.forEach { batch.render(it.instance) }
-        particles.forEach { p -> batch.render(p.instance) }
+        shockwaves.forEach { (inst, _, _) -> batch.render(inst, environment) }
+        warningRings.forEach { batch.render(it.instance, environment) }
+        warningBeams.forEach { batch.render(it.instance, environment) }
+        particles.forEach { p -> batch.render(p.instance, environment) }
     }
 
     fun dispose() {

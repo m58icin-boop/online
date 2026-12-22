@@ -3,19 +3,20 @@ package com.example.game
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.PerspectiveCamera
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.Cubemap
+import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g3d.Environment
 import com.badlogic.gdx.graphics.g3d.Model
-import com.badlogic.gdx.graphics.g3d.ModelBatch
 import com.badlogic.gdx.graphics.g3d.ModelCache
 import com.badlogic.gdx.graphics.g3d.ModelInstance
 import com.badlogic.gdx.graphics.VertexAttributes
 import com.badlogic.gdx.graphics.g3d.Material
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight
 import com.badlogic.gdx.graphics.g3d.environment.PointLight
-import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader
 import com.badlogic.gdx.graphics.g3d.utils.AnimationController
-import com.badlogic.gdx.graphics.g3d.utils.DefaultShaderProvider
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
 import com.badlogic.gdx.math.Vector3
 import com.example.network.ActionKind
@@ -44,6 +45,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import ktx.app.KtxApplicationAdapter
 import ktx.math.vec3
+import net.mgsx.gltf.scene3d.attributes.FogAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRCubemapAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRFloatAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
+import net.mgsx.gltf.scene3d.scene.SceneManager
+import net.mgsx.gltf.scene3d.shaders.PBRDepthShaderProvider
+import net.mgsx.gltf.scene3d.shaders.PBRShaderProvider
+import net.mgsx.gltf.scene3d.utils.IBLBuilder
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -55,7 +65,7 @@ import kotlin.random.Random
  * Upgraded Keşif Adası 3D engine featuring open-source libGDX rendering techniques:
  * - Custom GLSL AtmosphericSkyDome gradient with golden sun disc & volumetric halo
  * - Custom GLSL OceanWaterShader with vertex waves, Fresnel sky reflection, sun glints & foam
- * - Distance atmospheric fog (ColorAttribute.Fog) + dynamic PointLights
+ * - PBR rendering with gdx-gltf, IBL, distance fog, and dynamic PointLights
  * - Effects3D particle bursts, vertical sky light beams & camera shake
  * - Animated CC0 Quaternius RPG heroes and raid bosses via gdx-gltf
  */
@@ -136,9 +146,13 @@ class KesifAdasiGame(
 
     private lateinit var camera: PerspectiveCamera
     private lateinit var previewCamera: PerspectiveCamera
-    private lateinit var modelBatch: ModelBatch
+    private lateinit var sceneManager: SceneManager
     private lateinit var environment: Environment
     private lateinit var previewEnvironment: Environment
+    private lateinit var sunLight: DirectionalLight
+    private var diffuseIbl: Cubemap? = null
+    private var specularIbl: Cubemap? = null
+    private var brdfLut: Texture? = null
     private lateinit var skyDome: AtmosphericSkyDome
     private lateinit var oceanShader: OceanWaterShader
     private lateinit var effects3D: Effects3D
@@ -303,37 +317,61 @@ class KesifAdasiGame(
         previewCamera.near = 0.5f
         previewCamera.far = 40f
 
-        val shaderConfig = DefaultShader.Config().apply {
-            // The replacement Quaternius rigs use 32 bones; keep headroom for imported assets.
+        val shaderConfig = PBRShaderProvider.createDefaultConfig().apply {
             numBones = 48
             numDirectionalLights = 2
             numPointLights = 2
             numSpotLights = 0
         }
-        modelBatch = ModelBatch(DefaultShaderProvider(shaderConfig))
+        val depthShaderConfig = PBRShaderProvider.createDefaultDepthConfig().apply {
+            numBones = 48
+        }
+        sceneManager = SceneManager(
+            PBRShaderProvider.createDefault(shaderConfig),
+            PBRDepthShaderProvider(depthShaderConfig)
+        )
+        environment = sceneManager.environment
         // Keep create() lightweight so the SurfaceView commits its first frame well under 1000ms
         skyDome = AtmosphericSkyDome()
 
-        environment = Environment().apply {
+        environment.apply {
             set(ColorAttribute(ColorAttribute.AmbientLight, 0.50f, 0.56f, 0.65f, 1f))
-            // Atmospheric horizon fog matching SkyDome
             set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
-            // Primary warm sunlight (no expensive FBO shadow pass)
-            add(DirectionalLight().set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f))
-            // Cool sky bounce fill light
+            set(FogAttribute.createFog(18f, 110f, 1f))
+            sunLight = DirectionalLight().set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f)
+            add(sunLight)
             add(DirectionalLight().set(0.36f, 0.56f, 0.80f, 0.65f, -0.35f, 0.68f))
-            // Just 2 fast PointLights total: central plaza glow + 1 dynamic crystal light
             add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
             val dynamicCrystal = PointLight().set(0.2f, 0.9f, 0.6f, 0f, 3.4f, 0f, 0f)
             activeCrystalLight = dynamicCrystal
             add(dynamicCrystal)
         }
 
-        // Crisp studio-like lighting specifically for the selected 3D hero preview on the left pane
         previewEnvironment = Environment().apply {
             set(ColorAttribute(ColorAttribute.AmbientLight, 0.62f, 0.66f, 0.74f, 1f))
+            set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
+            set(FogAttribute.createFog(18f, 110f, 1f))
             add(DirectionalLight().set(1.0f, 0.96f, 0.88f, -0.35f, -0.55f, -0.76f))
             add(DirectionalLight().set(0.42f, 0.68f, 0.96f, 0.75f, -0.25f, 0.60f))
+        }
+    }
+
+    private fun initializeIbl() {
+        val iblBuilder = IBLBuilder.createOutdoor(sunLight)
+        try {
+            diffuseIbl = iblBuilder.buildIrradianceMap(32)
+            specularIbl = iblBuilder.buildRadianceMap(7)
+            brdfLut = Texture(Gdx.files.classpath("net/mgsx/gltf/shaders/brdfLUT.png"))
+        } finally {
+            iblBuilder.dispose()
+        }
+        val diffuse = requireNotNull(diffuseIbl)
+        val specular = requireNotNull(specularIbl)
+        val lut = requireNotNull(brdfLut)
+        listOf(environment, previewEnvironment).forEach { target ->
+            target.set(PBRCubemapAttribute.createDiffuseEnv(diffuse))
+            target.set(PBRCubemapAttribute.createSpecularEnv(specular))
+            target.set(PBRTextureAttribute(PBRTextureAttribute.BRDFLUTTexture, lut))
         }
     }
 
@@ -341,6 +379,7 @@ class KesifAdasiGame(
         if (worldReady) return
         worldReady = true
 
+        initializeIbl()
         oceanShader = OceanWaterShader()
         effects3D = Effects3D()
 
@@ -351,7 +390,7 @@ class KesifAdasiGame(
 
         buildWorldModels()
         previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
-        Gdx.app.log("KesifAdasi", "3D world ready (staged startup + ModelCache + 48-bone shader)")
+        Gdx.app.log("KesifAdasi", "3D world ready (PBR SceneManager + 48-bone shaders)")
     }
 
     private fun buildPreviewPedestal() {
@@ -426,6 +465,31 @@ class KesifAdasiGame(
     }
 
     private fun track(model: Model): Model {
+        model.materials.forEach { material ->
+            if (!material.has(PBRTextureAttribute.BaseColorTexture)) {
+                val diffuseTexture = material.get(TextureAttribute.Diffuse) as? TextureAttribute
+                if (diffuseTexture != null) {
+                    material.set(
+                        PBRTextureAttribute(
+                            PBRTextureAttribute.BaseColorTexture,
+                            diffuseTexture.textureDescription
+                        ).apply {
+                            scaleU = diffuseTexture.scaleU
+                            scaleV = diffuseTexture.scaleV
+                            offsetU = diffuseTexture.offsetU
+                            offsetV = diffuseTexture.offsetV
+                        }
+                    )
+                }
+            }
+            if (!material.has(PBRColorAttribute.BaseColorFactor)) {
+                val diffuse = material.get(ColorAttribute.Diffuse) as? ColorAttribute
+                material.set(PBRColorAttribute.createBaseColorFactor(diffuse?.color ?: Color.WHITE.cpy()))
+            }
+            if (!material.has(PBRFloatAttribute.Roughness)) {
+                material.set(PBRFloatAttribute.createRoughness(0.82f))
+            }
+        }
         disposableModels.add(model)
         return model
     }
@@ -1240,81 +1304,81 @@ class KesifAdasiGame(
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
         Gdx.gl.glDepthMask(true)
-        modelBatch.begin(camera)
-        renderGeometry(modelBatch, meta, includePlayers)
-        sailboatInstances.forEach { modelBatch.render(it.instance, environment) }
-        seagullInstances.forEach { modelBatch.render(it.instance, environment) }
+        sceneManager.getRenderableProviders().clear()
+        renderGeometry(meta, includePlayers)
+        sailboatInstances.forEach { sceneManager.getRenderableProviders().add(it.instance) }
+        seagullInstances.forEach { sceneManager.getRenderableProviders().add(it.instance) }
         if (includePlayers && guideArrowVisible) {
-            modelBatch.render(guideArrowInstance, environment)
+            sceneManager.getRenderableProviders().add(guideArrowInstance)
         }
-        cloudInstances.forEach { (inst, _) -> modelBatch.render(inst, environment) }
-        modelBatch.end()
+        cloudInstances.forEach { (inst, _) -> sceneManager.getRenderableProviders().add(inst) }
+        sceneManager.setCamera(camera)
+        sceneManager.update(Gdx.graphics.deltaTime)
+        sceneManager.renderColors()
 
         // Pass 3: Fast GLSL animated ocean waves (depth-read only so water never floods terrain)
         oceanShader.render(camera, elapsed)
 
         // Pass 4: Lightweight contact shadows + additive 3D particles & sky beams
         Gdx.gl.glDepthMask(false)
-        modelBatch.begin(camera)
+        val batch = sceneManager.getBatch()
+        batch.begin(camera)
         if (includePlayers) {
-            playerShadowInstances.values.forEach { modelBatch.render(it) }
+            playerShadowInstances.values.forEach { batch.render(it) }
             if (meta.isBossActive) {
-                bossShadowInstance?.let { modelBatch.render(it) }
+                bossShadowInstance?.let { batch.render(it) }
             }
         }
-        effects3D.render(modelBatch, meta.crystalMask, elapsed)
-        modelBatch.end()
+        effects3D.render(sceneManager, environment, meta.crystalMask, elapsed)
+        batch.end()
         Gdx.gl.glDepthMask(true)
     }
 
-    private fun renderGeometry(
-        batch: ModelBatch,
-        meta: RoomMeta,
-        includePlayers: Boolean
-    ) {
+    private fun renderGeometry(meta: RoomMeta, includePlayers: Boolean) {
+        val providers = sceneManager.getRenderableProviders()
         if (useStaticCache) {
-            staticCache?.let { batch.render(it, environment) }
+            staticCache?.let { providers.add(it) }
         } else {
-            staticInstances.forEach { batch.render(it, environment) }
+            staticInstances.forEach { providers.add(it) }
         }
 
         IslandWorldData.bridges.forEach { b ->
             val built = (meta.bridgeMask and (1 shl b.id)) != 0
             val inst = if (built) builtBridgeInstances[b.id] else ghostBridgeInstances[b.id]
-            if (inst != null) batch.render(inst, environment)
+            if (inst != null) providers.add(inst)
         }
 
-        batch.render(if (meta.plateA) plateAOn else plateAOff, environment)
-        batch.render(if (meta.plateB) plateBOn else plateBOff, environment)
+        providers.add(if (meta.plateA) plateAOn else plateAOff)
+        providers.add(if (meta.plateB) plateBOn else plateBOff)
         if (!meta.gateOpen || sunGateDoorInstance.transform.getTranslation(projectedPos).y > -2.0f) {
-            batch.render(sunGateDoorInstance, environment)
+            providers.add(sunGateDoorInstance)
         }
 
         IslandWorldData.creatures.forEach { cr ->
             val calm = (meta.calmMask and (1 shl cr.id)) != 0
             val inst = if (calm) calmCreatureInstances[cr.id] else grumpyCreatureInstances[cr.id]
-            if (inst != null) batch.render(inst, environment)
+            if (inst != null) providers.add(inst)
         }
 
         IslandWorldData.puzzles.forEach { pz ->
             val solved = (meta.calmMask and (1 shl (pz.id + 1))) != 0
             val inst = if (solved) solvedPuzzleInstances[pz.id] else unsolvedPuzzleInstances[pz.id]
-            if (inst != null) batch.render(inst, environment)
+            if (inst != null) providers.add(inst)
         }
 
         IslandWorldData.crystals.forEach { c ->
             val lit = (meta.crystalMask and (1 shl c.id)) != 0
             val inst = if (lit) litCrystalInstances[c.id] else unlitCrystalInstances[c.id]
-            if (inst != null) batch.render(inst, environment)
+            if (inst != null) providers.add(inst)
         }
 
         if (includePlayers) {
-            playerInstances.values.forEach { batch.render(it, environment) }
+            playerInstances.values.forEach { providers.add(it) }
             if ((meta.calmMask and 0b001) != 0) {
-                companionInstances.values.forEach { batch.render(it, environment) }
+                companionInstances.values.forEach { providers.add(it) }
             }
             if (meta.isBossActive || meta.isBossDefeated) {
-                bossInstance?.let { batch.render(it, environment) }
+                bossInstance?.let { providers.add(it) }
             }
         }
     }
@@ -2153,12 +2217,13 @@ class KesifAdasiGame(
 
         // Clear depth buffer so the animated hero stands crisply in front of the live orbiting island
         Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT)
-        modelBatch.begin(previewCamera)
-        previewPedestalInstance?.let { modelBatch.render(it, previewEnvironment) }
-        previewRingInstance?.let { modelBatch.render(it, previewEnvironment) }
-        previewShadowInstance?.let { modelBatch.render(it, previewEnvironment) }
-        modelBatch.render(heroInst, previewEnvironment)
-        modelBatch.end()
+        val batch = sceneManager.getBatch()
+        batch.begin(previewCamera)
+        previewPedestalInstance?.let { batch.render(it, previewEnvironment) }
+        previewRingInstance?.let { batch.render(it, previewEnvironment) }
+        previewShadowInstance?.let { batch.render(it, previewEnvironment) }
+        batch.render(heroInst, previewEnvironment)
+        batch.end()
     }
 
     private fun playPreviewFlourishOrIdle(inst: ModelInstance, preferAction: Boolean) {
@@ -2205,6 +2270,12 @@ class KesifAdasiGame(
         disposableModels.forEach { runCatching { it.dispose() } }
         disposableModels.clear()
         if (::textures.isInitialized) textures.dispose()
-        if (::modelBatch.isInitialized) modelBatch.dispose()
+        if (::sceneManager.isInitialized) sceneManager.dispose()
+        diffuseIbl?.dispose()
+        diffuseIbl = null
+        specularIbl?.dispose()
+        specularIbl = null
+        brdfLut?.dispose()
+        brdfLut = null
     }
 }

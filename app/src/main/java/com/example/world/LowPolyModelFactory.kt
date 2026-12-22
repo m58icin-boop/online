@@ -9,10 +9,12 @@ import com.badlogic.gdx.graphics.g3d.Model
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
+import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRFloatAttribute
+import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
 
 /**
  * Upgraded stylized-realistic 3D model factory with mipmapped procedural surface textures,
@@ -38,12 +40,15 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
         uvScale: Float = 1f
     ): Material {
         val m = Material(
+            PBRColorAttribute.createBaseColorFactor(colorFromHex(hex)),
+            PBRFloatAttribute.createMetallic(0f),
+            PBRFloatAttribute.createRoughness(kotlin.math.sqrt(2f / (shininess + 2f)).coerceIn(0.08f, 1f)),
             ColorAttribute.createDiffuse(colorFromHex(hex)),
             ColorAttribute.createSpecular(specularStrength, specularStrength, specularStrength, 1f),
             FloatAttribute.createShininess(shininess)
         )
         if (texture != null) {
-            val ta = TextureAttribute.createDiffuse(texture)
+            val ta = PBRTextureAttribute.createBaseColorTexture(texture)
             ta.scaleU = uvScale
             ta.scaleV = uvScale
             m.set(ta)

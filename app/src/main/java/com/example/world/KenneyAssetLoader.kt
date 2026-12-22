@@ -1,17 +1,14 @@
 package com.example.world
 
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g3d.Model
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
-import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute
 import com.badlogic.gdx.graphics.g3d.model.Node
 import com.example.game.resolveGameAsset
 import com.example.network.AvatarStyle
 import com.example.network.DebugLogBuffer
 import net.mgsx.gltf.loaders.glb.GLBLoader
 import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
-import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
 import net.mgsx.gltf.scene3d.scene.SceneAsset
 
 data class LoadedModel(
@@ -22,9 +19,8 @@ data class LoadedModel(
 /**
  * Loads CC0 Quaternius RPG characters and environment models from game assets using gdx-gltf.
  *
- * Adapts glTF PBR baseColor textures to libGDX DefaultShader Diffuse attributes so characters render
- * vividly with zero extra PBR shader cost, and trims duplicate hand-slot weapon meshes so each hero
- * wields a clean signature loadout.
+ * Preserves glTF PBR materials for the gdx-gltf renderer and trims duplicate hand-slot weapon meshes
+ * so each hero wields a clean signature loadout.
  */
 class KenneyAssetLoader(
     private val fallback: LowPolyModelFactory,
@@ -40,7 +36,6 @@ class KenneyAssetLoader(
 
         val gltfModel = tryLoadGlb(style.modelFile)
         val loaded = if (gltfModel != null) {
-            adaptPbrMaterialsForDefaultShader(gltfModel)
             pruneHandSlotProps(gltfModel, "handslot.l", style.keepLeftItems)
             pruneHandSlotProps(gltfModel, "handslot.r", style.keepRightItems)
             DebugLogBuffer.log("GFX", "3B Kahraman yüklendi: ${style.labelTr} (${style.modelFile}, anim=${gltfModel.animations.size})")
@@ -71,7 +66,6 @@ class KenneyAssetLoader(
             }
         }
         val loaded = if (gltfModel != null) {
-            adaptPbrMaterialsForDefaultShader(gltfModel)
             DebugLogBuffer.log(
                 "GFX",
                 "Boss yüklendi: ${visual.modelPath} (anim=${gltfModel.animations.size})"
@@ -97,7 +91,6 @@ class KenneyAssetLoader(
         if (model == null) {
             return LoadedModel(fallback.createPineTree(), isGltf = false)
         }
-        adaptPbrMaterialsForDefaultShader(model)
         val foliageTint = when (mapId) {
             1 -> floatArrayOf(0.7f, 0.9f, 1f)
             2 -> floatArrayOf(1f, 0.58f, 0.38f)
@@ -112,7 +105,9 @@ class KenneyAssetLoader(
                     floatArrayOf(0.86f, 0.76f, 0.65f)
                 }
                 material.set(
-                    ColorAttribute.createDiffuse(tint[0], tint[1], tint[2], 1f)
+                    PBRColorAttribute.createBaseColorFactor(
+                        Color(tint[0], tint[1], tint[2], 1f)
+                    )
                 )
             }
         }
@@ -123,7 +118,6 @@ class KenneyAssetLoader(
     fun loadVillageModel(path: String, mapId: Int): Model =
         environmentCache.getOrPut(path) {
             val model = requireNotNull(tryLoadGlb(path)) { "Required map model failed to load: $path" }
-            adaptPbrMaterialsForDefaultShader(model)
             tintVillageMaterials(model, mapId)
             model
         }
@@ -141,7 +135,12 @@ class KenneyAssetLoader(
             else -> 0.16f
         }
         model.materials.forEach { material ->
-            (material.get(ColorAttribute.Diffuse) as? ColorAttribute)?.color?.lerp(tint, amount)
+            val baseColor = material.get(PBRColorAttribute.BaseColorFactor) as? PBRColorAttribute
+            if (baseColor != null) {
+                baseColor.color.lerp(tint, amount)
+            } else {
+                material.set(PBRColorAttribute.createBaseColorFactor(Color.WHITE.cpy().lerp(tint, amount)))
+            }
         }
     }
 
@@ -158,27 +157,6 @@ class KenneyAssetLoader(
         } else {
             tryLoadGlb("models/creature.glb") ?: fallback.createCreature(false)
         }
-
-    private fun adaptPbrMaterialsForDefaultShader(model: Model) {
-        model.materials.forEach { mat ->
-            val baseTex = mat.get(PBRTextureAttribute.BaseColorTexture) as? PBRTextureAttribute
-            if (baseTex != null && !mat.has(TextureAttribute.Diffuse)) {
-                mat.set(TextureAttribute(TextureAttribute.Diffuse, baseTex.textureDescription))
-            }
-            val baseColor = mat.get(PBRColorAttribute.BaseColorFactor) as? PBRColorAttribute
-            if (baseColor != null && !mat.has(ColorAttribute.Diffuse)) {
-                mat.set(ColorAttribute.createDiffuse(baseColor.color))
-            } else if (!mat.has(ColorAttribute.Diffuse)) {
-                mat.set(ColorAttribute.createDiffuse(1f, 1f, 1f, 1f))
-            }
-            if (!mat.has(ColorAttribute.Specular)) {
-                mat.set(ColorAttribute.createSpecular(0.24f, 0.24f, 0.24f, 1f))
-            }
-            if (!mat.has(FloatAttribute.Shininess)) {
-                mat.set(FloatAttribute.createShininess(18f))
-            }
-        }
-    }
 
     /**
      * Keep only the requested weapon meshes on assets that expose KayKit hand-slot nodes.
