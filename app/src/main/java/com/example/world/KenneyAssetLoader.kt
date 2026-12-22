@@ -14,14 +14,13 @@ import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
 import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
 import net.mgsx.gltf.scene3d.scene.SceneAsset
 
-data class LoadedCharacterModel(
+data class LoadedModel(
     val model: Model,
     val isGltf: Boolean
 )
 
 /**
- * Loads genuine CC0 KayKit Adventurers animated GLB character models (and optional environment GLBs)
- * from the downloaded private game-content folder or app/src/main/assets/models/ using gdx-gltf.
+ * Loads CC0 KayKit characters and the Quaternius birch environment model from game assets using gdx-gltf.
  *
  * Adapts glTF PBR baseColor textures to libGDX DefaultShader Diffuse attributes so characters render
  * vividly with zero extra PBR shader cost, and trims duplicate hand-slot weapon meshes so each hero
@@ -33,9 +32,9 @@ class KenneyAssetLoader(
 ) {
 
     private val loadedSceneAssets = mutableListOf<SceneAsset>()
-    private val characterCache = mutableMapOf<Int, LoadedCharacterModel>()
+    private val characterCache = mutableMapOf<Int, LoadedModel>()
 
-    fun loadCharacterOrFallback(style: AvatarStyle): LoadedCharacterModel {
+    fun loadCharacterOrFallback(style: AvatarStyle): LoadedModel {
         characterCache[style.id]?.let { return it }
 
         val gltfModel = tryLoadGlb(style.modelFile)
@@ -44,10 +43,10 @@ class KenneyAssetLoader(
             pruneHandSlotProps(gltfModel, "handslot.l", style.keepLeftItems)
             pruneHandSlotProps(gltfModel, "handslot.r", style.keepRightItems)
             DebugLogBuffer.log("GFX", "3B Kahraman yüklendi: ${style.labelTr} (${style.modelFile}, anim=${gltfModel.animations.size})")
-            LoadedCharacterModel(gltfModel, isGltf = true)
+            LoadedModel(gltfModel, isGltf = true)
         } else {
             DebugLogBuffer.log("GFX", "GLB yok, fallback kullanıldı: ${style.modelFile}")
-            LoadedCharacterModel(
+            LoadedModel(
                 fallback.createCharacter(style.bodyColorHex, style.hatColorHex),
                 isGltf = false
             )
@@ -56,9 +55,9 @@ class KenneyAssetLoader(
         return loaded
     }
 
-    private val bossCache = mutableMapOf<String, LoadedCharacterModel>()
+    private val bossCache = mutableMapOf<String, LoadedModel>()
 
-    fun loadBossOrFallback(wave: Int): LoadedCharacterModel {
+    fun loadBossOrFallback(wave: Int): LoadedModel {
         val visual = BossVisual.forWave(wave)
         bossCache[visual.modelPath]?.let { return it }
 
@@ -67,7 +66,7 @@ class KenneyAssetLoader(
             gltfModel = bossCache[DEFAULT_BOSS_MODEL_PATH]?.takeIf { it.isGltf }?.model
                 ?: tryLoadGlb(DEFAULT_BOSS_MODEL_PATH)
             if (gltfModel != null && bossCache[DEFAULT_BOSS_MODEL_PATH] == null) {
-                bossCache[DEFAULT_BOSS_MODEL_PATH] = LoadedCharacterModel(gltfModel, isGltf = true)
+                bossCache[DEFAULT_BOSS_MODEL_PATH] = LoadedModel(gltfModel, isGltf = true)
             }
         }
         val loaded = if (gltfModel != null) {
@@ -76,10 +75,10 @@ class KenneyAssetLoader(
                 "GFX",
                 "Boss yüklendi: ${visual.modelPath} (anim=${gltfModel.animations.size})"
             )
-            LoadedCharacterModel(gltfModel, isGltf = true)
+            LoadedModel(gltfModel, isGltf = true)
         } else {
             DebugLogBuffer.log("GFX", "Boss fallback kullanıldı: ${visual.modelPath}")
-            LoadedCharacterModel(fallback.createCreature(false), isGltf = false)
+            LoadedModel(fallback.createCreature(false), isGltf = false)
         }
         bossCache[visual.modelPath] = loaded
         if (visual.modelPath == DEFAULT_BOSS_MODEL_PATH) {
@@ -88,8 +87,15 @@ class KenneyAssetLoader(
         return loaded
     }
 
-    fun loadTreeOrFallback(): Model =
-        tryLoadGlb("models/tree_pine.glb") ?: fallback.createPineTree()
+    fun loadTreeOrFallback(): LoadedModel {
+        val model = tryLoadGlb("models/BirchTree_1.glb")
+        if (model == null) {
+            return LoadedModel(fallback.createPineTree(), isGltf = false)
+        }
+        adaptPbrMaterialsForDefaultShader(model)
+        DebugLogBuffer.log("GFX", "Quaternius çevre modeli yüklendi: BirchTree_1.glb")
+        return LoadedModel(model, isGltf = true)
+    }
 
     fun loadCrystalOrFallback(colorHex: Long, lit: Boolean): Model =
         if (lit) {

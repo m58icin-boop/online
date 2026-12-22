@@ -545,8 +545,9 @@ class KesifAdasiGame(
         plateBOff = ModelInstance(pOffModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
         plateBOn = ModelInstance(pOnModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
 
-        // Layered pine trees, mossy boulders, ancient ruin pillars & flower bushes
-        val treeModel = track(assetLoader.loadTreeOrFallback())
+        // Layered birch trees, mossy boulders, ancient ruin pillars & flower bushes
+        val loadedTree = assetLoader.loadTreeOrFallback()
+        val treeModel = if (loadedTree.isGltf) loadedTree.model else track(loadedTree.model)
         val rockModel = track(factory.createRock())
         IslandWorldData.props.forEach { prop ->
             val inst = ModelInstance(if (prop.isTree) treeModel else rockModel)
