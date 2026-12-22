@@ -175,6 +175,12 @@ class OceanWaterShader {
             varying vec3 v_worldPos;
             varying vec3 v_normal;
             varying float v_waveH;
+            varying float v_shoreDist;
+
+            float rectDist(vec2 p, vec2 center, vec2 halfExt) {
+                vec2 d = abs(p - center) - halfExt;
+                return length(max(d, vec2(0.0)));
+            }
 
             void main() {
                 vec3 pos = a_position;
@@ -190,6 +196,12 @@ class OceanWaterShader {
                 v_normal = normalize(vec3(-dx, 1.0, -dz));
                 v_worldPos = pos;
                 v_waveH = h;
+                float dHub = rectDist(pos.xz, vec2(0.0, 0.0), vec2(17.8, 17.8));
+                float dW = rectDist(pos.xz, vec2(-35.0, 0.0), vec2(9.8, 9.8));
+                float dN = rectDist(pos.xz, vec2(0.0, -35.0), vec2(10.1, 9.8));
+                float dE = rectDist(pos.xz, vec2(35.0, 0.0), vec2(9.8, 10.1));
+                float dS = rectDist(pos.xz, vec2(0.0, 35.0), vec2(10.8, 9.8));
+                v_shoreDist = min(dHub, min(min(dW, dN), min(dE, dS)));
                 gl_Position = u_projView * vec4(pos, 1.0);
             }
         """.trimIndent()
@@ -201,15 +213,11 @@ class OceanWaterShader {
             varying vec3 v_worldPos;
             varying vec3 v_normal;
             varying float v_waveH;
+            varying float v_shoreDist;
             uniform vec3 u_camPos;
             uniform vec3 u_sunDir;
             uniform vec3 u_fogColor;
             uniform float u_time;
-
-            float rectDist(vec2 p, vec2 center, vec2 halfExt) {
-                vec2 d = abs(p - center) - halfExt;
-                return length(max(d, vec2(0.0)));
-            }
 
             void main() {
                 // Lightweight wave shimmer & shoreline foam tuned for steady 60 FPS on mobile GPUs
@@ -223,12 +231,7 @@ class OceanWaterShader {
                 vec3 shallowCol = vec3(0.06, 0.64, 0.74);
                 vec3 skyRefl = vec3(0.56, 0.84, 0.96);
 
-                float dHub = rectDist(v_worldPos.xz, vec2(0.0, 0.0), vec2(17.8, 17.8));
-                float dW = rectDist(v_worldPos.xz, vec2(-35.0, 0.0), vec2(9.8, 9.8));
-                float dN = rectDist(v_worldPos.xz, vec2(0.0, -35.0), vec2(10.1, 9.8));
-                float dE = rectDist(v_worldPos.xz, vec2(35.0, 0.0), vec2(9.8, 10.1));
-                float dS = rectDist(v_worldPos.xz, vec2(0.0, 35.0), vec2(10.8, 9.8));
-                float shoreDist = min(dHub, min(min(dW, dN), min(dE, dS)));
+                float shoreDist = v_shoreDist;
 
                 float shallowFactor = 1.0 - clamp(shoreDist * 0.05, 0.0, 1.0);
                 vec3 baseWater = mix(deepCol, shallowCol, clamp(shallowFactor * 0.9 + v_waveH * 0.8, 0.0, 1.0));
@@ -257,8 +260,8 @@ class OceanWaterShader {
         if (!shader.isCompiled) {
             Gdx.app.error("OceanShader", "Shader compile error: ${shader.log}")
         }
-        // Lightweight 32x32 grid (~2,048 tris instead of 14,112) for smooth 60 FPS on phones
-        mesh = buildOceanGrid(gridSize = 32, span = 300f, yLevel = OCEAN_Y_LEVEL)
+        // Compute shoreline distance per vertex instead of repeating it for every fragment.
+        mesh = buildOceanGrid(gridSize = 64, span = 300f, yLevel = OCEAN_Y_LEVEL)
     }
 
     fun render(camera: Camera, elapsed: Float) {

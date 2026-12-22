@@ -287,7 +287,7 @@ class KesifAdasiGame(
             // 48 bones stays safely within GLES2/emulator vertex uniform limits (48 * 4 = 192 vec4s).
             numBones = 48
             numDirectionalLights = 2
-            numPointLights = 4
+            numPointLights = 2
             numSpotLights = 0
         }
         modelBatch = ModelBatch(DefaultShaderProvider(shaderConfig))
