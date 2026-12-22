@@ -389,38 +389,6 @@ fun GameHudOverlay(
                     }
                 }
 
-                // Compact Hero HP & persistent Weapon/Armor gear pill
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = GlassDark,
-                    border = BorderStroke(
-                        width = 1.5.dp,
-                        color = if (hud.heroShieldActive) LagoonBlue else CloudCream.copy(alpha = 0.35f)
-                    )
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "❤️ ${hud.heroHp}/${hud.heroMaxHp}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                            color = if (hud.heroHp <= hud.heroMaxHp * 0.3f) CoralBerry else CloudCream
-                        )
-                        Text(
-                            text = "⚔️ Lv.${hud.heroGear.weaponLv}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                            color = SunAmber
-                        )
-                        Text(
-                            text = "🛡️ Lv.${hud.heroGear.armorLv}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                            color = if (hud.heroShieldActive) LagoonBlue else CloudCream
-                        )
-                    }
-                }
-
                 // Visual-only directional compass arrow pointing toward the active objective
                 val guideAngle = hud.guideAngleDeg
                 AnimatedVisibility(
@@ -481,6 +449,41 @@ fun GameHudOverlay(
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = GlassDark,
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (hud.heroShieldActive) LagoonBlue else CloudCream.copy(alpha = 0.35f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 54.dp)
+                    .testTag("hero_status_top_left")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "❤️ ${hud.heroHp}/${hud.heroMaxHp}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = if (hud.heroHp <= hud.heroMaxHp * 0.3f) CoralBerry else CloudCream
+                    )
+                    Text(
+                        text = "⚔️ Lv.${hud.heroGear.weaponLv}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = SunAmber
+                    )
+                    Text(
+                        text = "🛡️ Lv.${hud.heroGear.armorLv}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = if (hud.heroShieldActive) LagoonBlue else CloudCream
+                    )
+                }
+            }
+
             // Collapsible live Hata Ayıklama (Debug) panel in upper-left without blocking joystick/action button
             AnimatedVisibility(
                 visible = state.showDebugOverlay,
@@ -488,7 +491,7 @@ fun GameHudOverlay(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 56.dp)
+                    .padding(top = 108.dp)
             ) {
                 DebugOverlayPanel(
                     state = state,
