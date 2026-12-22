@@ -592,12 +592,23 @@ class KesifAdasiGame(
         plateBOff = ModelInstance(pOffModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
         plateBOn = ModelInstance(pOnModel, IslandWorldData.plateB.x, 0f, IslandWorldData.plateB.z)
 
-        // Layered birch trees, mossy boulders, ancient ruin pillars & flower bushes
-        val loadedTree = assetLoader.loadTreeOrFallback(IslandWorldData.activeMap.id)
-        val treeModel = if (loadedTree.isGltf) loadedTree.model else track(loadedTree.model)
-        val rockModel = track(factory.createRock())
+        // CC0 Quaternius trees and moss rocks enrich the procedural island paths.
+        val treePlacements = IslandWorldData.props.filter { it.isTree }
+        val trackedFallbackTrees = mutableSetOf<Model>()
+        val treeModels = treePlacements.indices.map { variant ->
+            val loaded = assetLoader.loadTreeOrFallback(IslandWorldData.activeMap.id, variant)
+            if (loaded.isGltf || !trackedFallbackTrees.add(loaded.model)) {
+                loaded.model
+            } else {
+                track(loaded.model)
+            }
+        }
+        val loadedRock = assetLoader.loadRockOrFallback()
+        val rockModel = if (loadedRock.isGltf) loadedRock.model else track(loadedRock.model)
+        var treeIndex = 0
         IslandWorldData.props.forEach { prop ->
-            val inst = ModelInstance(if (prop.isTree) treeModel else rockModel)
+            val model = if (prop.isTree) treeModels[treeIndex++] else rockModel
+            val inst = ModelInstance(model)
             inst.transform.setToTranslation(prop.x, 0f, prop.z)
             inst.transform.rotate(Vector3.Y, prop.yaw)
             inst.transform.scale(prop.scale, prop.scale, prop.scale)

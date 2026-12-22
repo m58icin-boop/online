@@ -30,6 +30,7 @@ class KenneyAssetLoader(
     private val loadedSceneAssets = mutableListOf<SceneAsset>()
     private val characterCache = mutableMapOf<Int, LoadedModel>()
     private val environmentCache = mutableMapOf<String, Model>()
+    private val treeCache = mutableMapOf<String, LoadedModel>()
 
     fun loadCharacterOrFallback(style: AvatarStyle): LoadedModel {
         characterCache[style.id]?.let { return it }
@@ -82,36 +83,66 @@ class KenneyAssetLoader(
         return loaded
     }
 
-    fun loadTreeOrFallback(mapId: Int): LoadedModel {
-        val treePath = when (mapId) {
-            3 -> "models/nature/q-nature150-pinetree-autumn-2.glb"
-            else -> "models/BirchTree_1.glb"
+    fun loadTreeOrFallback(mapId: Int, variant: Int = 0): LoadedModel {
+        val treePaths = when (mapId) {
+            1 -> listOf(
+                "models/BirchTree_1.glb",
+                "models/nature/q-nature150-willow-2.glb",
+                "models/nature/q-nature150-birchtree-dead-2.glb"
+            )
+            2 -> listOf(
+                "models/BirchTree_1.glb",
+                "models/nature/q-nature150-willow-2.glb",
+                "models/nature/q-nature150-pinetree-autumn-2.glb"
+            )
+            3 -> listOf(
+                "models/nature/q-nature150-pinetree-autumn-2.glb",
+                "models/nature/q-nature150-willow-2.glb",
+                "models/nature/q-nature150-birchtree-dead-2.glb"
+            )
+            else -> listOf(
+                "models/BirchTree_1.glb",
+                "models/nature/q-nature150-willow-2.glb"
+            )
         }
-        val model = tryLoadGlb(treePath)
-        if (model == null) {
-            return LoadedModel(fallback.createPineTree(), isGltf = false)
-        }
-        val foliageTint = when (mapId) {
-            1 -> floatArrayOf(0.7f, 0.9f, 1f)
-            2 -> floatArrayOf(1f, 0.58f, 0.38f)
-            3 -> floatArrayOf(0.74f, 0.88f, 0.67f)
-            else -> null
-        }
-        if (foliageTint != null) {
-            model.materials.forEach { material ->
-                val tint = if (material.id.contains("Leaves", ignoreCase = true)) {
-                    foliageTint
-                } else {
-                    floatArrayOf(0.86f, 0.76f, 0.65f)
-                }
-                material.set(
-                    PBRColorAttribute.createBaseColorFactor(
-                        Color(tint[0], tint[1], tint[2], 1f)
-                    )
-                )
+        val treePath = treePaths[variant.coerceAtLeast(0) % treePaths.size]
+        return treeCache.getOrPut(treePath) {
+            val model = tryLoadGlb(treePath)
+            if (model == null) {
+                return@getOrPut LoadedModel(fallback.createPineTree(), isGltf = false)
             }
+            val foliageTint = when (mapId) {
+                1 -> floatArrayOf(0.7f, 0.9f, 1f)
+                2 -> floatArrayOf(1f, 0.58f, 0.38f)
+                3 -> floatArrayOf(0.74f, 0.88f, 0.67f)
+                else -> null
+            }
+            if (foliageTint != null) {
+                model.materials.forEach { material ->
+                    val tint = if (material.id.contains("Leaves", ignoreCase = true)) {
+                        foliageTint
+                    } else {
+                        floatArrayOf(0.86f, 0.76f, 0.65f)
+                    }
+                    material.set(
+                        PBRColorAttribute.createBaseColorFactor(
+                            Color(tint[0], tint[1], tint[2], 1f)
+                        )
+                    )
+                }
+            }
+            DebugLogBuffer.log("GFX", "Quaternius ağaç modeli yüklendi: $treePath")
+            LoadedModel(model, isGltf = true)
         }
-        DebugLogBuffer.log("GFX", "Quaternius çevre modeli yüklendi: $treePath")
+    }
+
+    fun loadRockOrFallback(): LoadedModel {
+        val path = "models/nature/q-nature150-rock-moss-1.glb"
+        val model = tryLoadGlb(path)
+        if (model == null) {
+            return LoadedModel(fallback.createRock(), isGltf = false)
+        }
+        DebugLogBuffer.log("GFX", "Quaternius kaya modeli yüklendi: $path")
         return LoadedModel(model, isGltf = true)
     }
 
@@ -200,6 +231,7 @@ class KenneyAssetLoader(
             .filter { !it.isGltf }
             .forEach { runCatching { it.model.dispose() } }
         bossCache.clear()
+        treeCache.clear()
         loadedSceneAssets.forEach { runCatching { it.dispose() } }
         loadedSceneAssets.clear()
     }
