@@ -31,6 +31,7 @@ import com.example.network.RoomMeta
 import com.example.network.RoomRepository
 import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
+import com.example.network.advanceToNextSection
 import com.example.world.AtmosphericSkyDome
 import com.example.world.BossVisual
 import com.example.world.IslandWorldData
