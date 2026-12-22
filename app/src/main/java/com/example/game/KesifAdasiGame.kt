@@ -196,6 +196,7 @@ class KesifAdasiGame(
     private val playerAnimControllers = mutableMapOf<String, AnimationController?>()
     private val playerAnimNames = mutableMapOf<String, String>()
     private val interpolatedPlayers = mutableMapOf<String, PlayerNetState>()
+    private val playersRenderScratch = mutableMapOf<String, PlayerNetState>()
 
     // Live Menu Hero Showcase (selected KayKit GLB rendered crisp on the left pane)
     private var previewAvatarId: Int = -1
@@ -382,6 +383,7 @@ class KesifAdasiGame(
         playerAnimControllers.clear()
         playerAnimNames.clear()
         interpolatedPlayers.clear()
+        playersRenderScratch.clear()
         playerShadowInstances.clear()
         previewAvatarId = -1
         previewHeroInstance = null
@@ -1698,18 +1700,24 @@ class KesifAdasiGame(
         snapshot: RoomSnapshot?,
         selfState: PlayerNetState
     ) {
-        val playersMap = snapshot?.players?.toMutableMap() ?: mutableMapOf()
+        val playersMap = playersRenderScratch
+        playersMap.clear()
+        playersMap.putAll(snapshot?.players.orEmpty())
         playersMap[selfUid] = selfState
 
         val activeUids = playersMap.keys
-        playerInstances.keys.filter { it !in activeUids }.forEach { deadUid ->
-            playerInstances.remove(deadUid)
-            playerAvatarIds.remove(deadUid)
-            playerIsGltf.remove(deadUid)
-            playerAnimControllers.remove(deadUid)
-            playerAnimNames.remove(deadUid)
-            playerShadowInstances.remove(deadUid)
-            interpolatedPlayers.remove(deadUid)
+        val playerIterator = playerInstances.keys.iterator()
+        while (playerIterator.hasNext()) {
+            val deadUid = playerIterator.next()
+            if (deadUid !in activeUids) {
+                playerIterator.remove()
+                playerAvatarIds.remove(deadUid)
+                playerIsGltf.remove(deadUid)
+                playerAnimControllers.remove(deadUid)
+                playerAnimNames.remove(deadUid)
+                playerShadowInstances.remove(deadUid)
+                interpolatedPlayers.remove(deadUid)
+            }
         }
 
         playersMap.forEach { (uid, target) ->
