@@ -990,21 +990,21 @@ class KesifAdasiGame(
                             heroStyle.healOnAttack > 0 -> {
                                 localHeroHp = (localHeroHp + heroStyle.healOnAttack).coerceAtMost(heroMaxHp)
                                 effects3D.spawnBurst(localPos.x, 1.3f, localPos.z, 0xFF2ECC71, count = 16, speed = 4.6f)
-                                effects3D.spawnBurst(meta.bossX, 2.4f, meta.bossZ, 0xFFA855F7, count = 24, speed = 6.2f)
+                                effects3D.spawnHitEffect(meta.bossX, 2.4f, meta.bossZ, 0xFFA855F7, isCrit)
                                 if (isCrit) "KRİTİK -$dmg · +${heroStyle.healOnAttack} Can!" else "-$dmg · +${heroStyle.healOnAttack} Can!"
                             }
                             heroStyle.damageMitigation > 0f -> {
                                 shieldTimer = 2.6f
                                 effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, 0xFF3B82F6, count = 16, speed = 4.0f)
-                                effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFE2E8F0, count = 20, speed = 5.8f)
+                                effects3D.spawnHitEffect(meta.bossX, 2.2f, meta.bossZ, 0xFFE2E8F0, isCrit)
                                 if (isCrit) "KRİTİK -$dmg · Kalkan!" else "-$dmg · Kalkan Açıldı!"
                             }
                             isCrit -> {
-                                effects3D.spawnBurst(meta.bossX, 2.6f, meta.bossZ, 0xFFFFD166, count = 30, speed = 7.4f)
+                                effects3D.spawnHitEffect(meta.bossX, 2.6f, meta.bossZ, 0xFFFFD166, critical = true)
                                 "KRİTİK -$dmg!"
                             }
                             else -> {
-                                effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, heroStyle.bodyColorHex, count = 20, speed = 5.8f)
+                                effects3D.spawnHitEffect(meta.bossX, 2.2f, meta.bossZ, heroStyle.bodyColorHex, critical = false)
                                 "-$dmg"
                             }
                         }
@@ -1158,12 +1158,14 @@ class KesifAdasiGame(
                     if (localHeroHp <= 0) {
                         selfDeathAnimTimer = 0.85f
                         selfHitAnimTimer = 0f
+                        effects3D.spawnDeathEffect(localPos.x, 1.2f, localPos.z, heroStyle.bodyColorHex)
                         localPos = vec3(0f, 0f, 11.0f)
                         localHeroHp = heroMaxHp
                         effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, 0xFF2ECC71, count = 22, speed = 5.0f)
                         showCombatToast("Yeniden doğdun! (Tam Can)", 1.8f)
                     } else {
                         selfHitAnimTimer = 0.34f
+                        effects3D.spawnHitEffect(localPos.x, 1.1f, localPos.z, heroStyle.bodyColorHex, critical = false)
                         showCombatToast("Boss darbesi -$mitigated Can!", 1.15f)
                     }
                 }
@@ -1443,8 +1445,7 @@ class KesifAdasiGame(
         if (meta.isBossDefeated && meta.bossWave > lastLootedWave) {
             gameAudio?.playLoot()
             lastLootedWave = meta.bossWave
-            effects3D.spawnBurst(meta.bossX, 2.4f, meta.bossZ, 0xFFFFD166, count = 56, speed = 9.5f)
-            effects3D.spawnBurst(meta.bossX, 1.6f, meta.bossZ, 0xFF2ECC71, count = 30, speed = 7.0f)
+            effects3D.spawnBossDeath(meta.bossX, 2.4f, meta.bossZ)
             triggerCameraShake(0.6f, 0.65f)
             val prevGear = inputState.heroGear
             val xpReward = 100 + meta.bossWave.coerceAtLeast(1) * 50

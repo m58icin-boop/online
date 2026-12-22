@@ -59,6 +59,19 @@ class Effects3D {
         val duration: Float
     )
 
+    private data class Shockwave(
+        val instance: ModelInstance,
+        val x: Float,
+        val z: Float,
+        var age: Float,
+        val duration: Float,
+        val startRadius: Float,
+        val endRadius: Float,
+        val baseY: Float,
+        val rise: Float,
+        val opacity: Float
+    )
+
     private val builder = ModelBuilder()
     private val attrs = VertexAttributes.Usage.Position.toLong()
     private val models = mutableListOf<Model>()
@@ -73,7 +86,7 @@ class Effects3D {
     private val beamModels = mutableMapOf<Int, ModelInstance>()
     private val conduitModels = mutableMapOf<Int, ModelInstance>()
     private val fireflyInstances = mutableListOf<Triple<ModelInstance, Vector3, Float>>()
-    private val shockwaves = mutableListOf<Triple<ModelInstance, Float, Float>>() // instance, age, maxAge
+    private val shockwaves = mutableListOf<Shockwave>()
     private val warningRings = mutableListOf<WarningRing>()
     private val warningBeams = mutableListOf<WarningBeam>()
 
@@ -215,7 +228,16 @@ class Effects3D {
         return Color(r, g, b, 1f)
     }
 
-    fun spawnBurst(x: Float, y: Float, z: Float, colorHex: Long, count: Int = 26, speed: Float = 6.5f) {
+    fun spawnBurst(
+        x: Float,
+        y: Float,
+        z: Float,
+        colorHex: Long,
+        count: Int = 26,
+        speed: Float = 6.5f,
+        shockwaveRadius: Float = 9f,
+        shockwaveDuration: Float = 0.75f
+    ) {
         val col = hexToColor(colorHex)
         repeat(count) {
             if (particles.size >= MAX_PARTICLES) return@repeat
@@ -244,14 +266,97 @@ class Effects3D {
                 )
             )
         }
-        // Expanding volumetric shockwave ring
-        val ringInst = ModelInstance(ringModel)
-        ringInst.materials.firstOrNull()?.apply {
-            setDiffuseColor(this, col)
-            set(ColorAttribute.createEmissive(col))
+        spawnShockwave(x, z, colorHex, endRadius = shockwaveRadius, duration = shockwaveDuration)
+    }
+
+    fun spawnHitEffect(x: Float, y: Float, z: Float, colorHex: Long, critical: Boolean) {
+        spawnBurst(
+            x,
+            y,
+            z,
+            if (critical) 0xFFFFD166 else colorHex,
+            count = if (critical) 28 else 18,
+            speed = if (critical) 7.8f else 5.8f,
+            shockwaveRadius = if (critical) 6.4f else 4.6f,
+            shockwaveDuration = if (critical) 0.62f else 0.44f
+        )
+        if (critical) {
+            spawnShockwave(
+                x, z, colorHex,
+                startRadius = 0.55f,
+                endRadius = 3.8f,
+                duration = 0.42f,
+                baseY = 0.32f,
+                rise = 0.18f,
+                opacity = 0.58f
+            )
         }
-        ringInst.transform.setToTranslation(x, 0.28f, z)
-        shockwaves.add(Triple(ringInst, 0f, 0.75f))
+    }
+
+    fun spawnDeathEffect(x: Float, y: Float, z: Float, colorHex: Long) {
+        spawnBurst(
+            x, y, z, colorHex,
+            count = 42,
+            speed = 8.2f,
+            shockwaveRadius = 11f,
+            shockwaveDuration = 1.05f
+        )
+        spawnShockwave(
+            x, z, 0xFFFFD166,
+            startRadius = 0.45f,
+            endRadius = 5.6f,
+            duration = 0.72f,
+            baseY = 0.2f,
+            rise = 0.42f,
+            opacity = 0.78f
+        )
+    }
+
+    fun spawnBossDeath(x: Float, y: Float, z: Float) {
+        spawnDeathEffect(x, y, z, 0xFFFF6B4A)
+        spawnShockwave(
+            x, z, 0xFF70E1A1,
+            startRadius = 0.65f,
+            endRadius = 8f,
+            duration = 0.9f,
+            baseY = 0.42f,
+            rise = 0.3f,
+            opacity = 0.66f
+        )
+    }
+
+    private fun spawnShockwave(
+        x: Float,
+        z: Float,
+        colorHex: Long,
+        startRadius: Float = 0.55f,
+        endRadius: Float,
+        duration: Float,
+        baseY: Float = 0.25f,
+        rise: Float = 0.5f,
+        opacity: Float = 0.72f
+    ) {
+        val ringInst = ModelInstance(ringModel)
+        val color = hexToColor(colorHex)
+        ringInst.materials.firstOrNull()?.apply {
+            setDiffuseColor(this, color)
+            set(ColorAttribute.createEmissive(color))
+        }
+        ringInst.transform.setToTranslation(x, baseY, z)
+        shockwaves.add(
+            Shockwave(
+                instance = ringInst,
+                x = x,
+                z = z,
+                age = 0f,
+                duration = duration.coerceAtLeast(0.1f),
+                startRadius = startRadius.coerceAtLeast(0.1f),
+                endRadius = endRadius.coerceAtLeast(startRadius),
+                baseY = baseY,
+                rise = rise,
+                opacity = opacity
+            )
+        )
     }
 
     fun spawnWarningCircle(x: Float, z: Float, radius: Float, duration: Float = 0.9f) {
@@ -292,6 +397,17 @@ class Effects3D {
         bodyColorHex: Long,
         hatColorHex: Long
     ) {
+        spawnShockwave(
+            bossX,
+            bossZ,
+            hatColorHex,
+            startRadius = 0.7f,
+            endRadius = 6.4f,
+            duration = 0.62f,
+            baseY = 0.2f,
+            rise = 0.3f,
+            opacity = 0.68f
+        )
         when (avatarId) {
             0 -> {
                 addWarningRing(heroShieldModel, heroX, heroZ, 3.2f, 0.72f)
@@ -468,24 +584,21 @@ class Effects3D {
             p.instance.transform.scale(s, s, s)
         }
 
-        // Update expanding shockwave rings safely in reverse order
+        // Update expanding shockwaves safely in reverse order
         var i = shockwaves.lastIndex
         while (i >= 0) {
-            val (inst, age, maxAge) = shockwaves[i]
-            val newAge = age + dt
-            if (newAge >= maxAge) {
+            val wave = shockwaves[i]
+            wave.age += dt
+            if (wave.age >= wave.duration) {
                 shockwaves.removeAt(i)
             } else {
-                val t = newAge / maxAge
-                val radius = 0.8f + t * 8.2f
-                val alpha = (1f - t) * 0.72f
-                val pos = Vector3()
-                inst.transform.getTranslation(pos)
-                inst.transform.idt()
-                inst.transform.setToTranslation(pos.x, 0.25f + t * 0.5f, pos.z)
-                inst.transform.scale(radius, 1f, radius)
-                (inst.materials.firstOrNull()?.get(BlendingAttribute.Type) as? BlendingAttribute)?.opacity = alpha
-                shockwaves[i] = Triple(inst, newAge, maxAge)
+                val t = wave.age / wave.duration
+                val radius = wave.startRadius + (wave.endRadius - wave.startRadius) * t
+                wave.instance.transform.idt()
+                wave.instance.transform.setToTranslation(wave.x, wave.baseY + wave.rise * t, wave.z)
+                wave.instance.transform.scale(radius, 1f, radius)
+                (wave.instance.materials.firstOrNull()?.get(BlendingAttribute.Type) as? BlendingAttribute)
+                    ?.opacity = (1f - t) * wave.opacity
             }
             i--
         }
@@ -546,7 +659,7 @@ class Effects3D {
         }
 
         // Expanding shockwaves & particles
-        shockwaves.forEach { (inst, _, _) -> batch.render(inst, environment) }
+        shockwaves.forEach { batch.render(it.instance, environment) }
         warningRings.forEach { batch.render(it.instance, environment) }
         warningBeams.forEach { batch.render(it.instance, environment) }
         particles.forEach { p -> batch.render(p.instance, environment) }
