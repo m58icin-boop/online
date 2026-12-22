@@ -17,7 +17,8 @@ class IslandWorldDataTest {
             assertEquals(1, IslandWorldData.activeMap.id)
             assertNotEquals(defaultPlatforms, IslandWorldData.platforms)
             assertEquals(
-                defaultPlatforms.first().halfWidth * IslandWorldData.mapOption(1).scaleX,
+                defaultPlatforms.first().halfWidth *
+                    (IslandWorldData.mapOption(1).scaleX / IslandWorldData.mapOption(0).scaleX),
                 IslandWorldData.platforms.first().halfWidth,
                 0.001f
             )
