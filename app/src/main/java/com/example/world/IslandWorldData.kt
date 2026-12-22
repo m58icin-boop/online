@@ -120,9 +120,9 @@ object IslandWorldData {
     )
 
     val maps = listOf(
-        MapOption(0, "Zümrüt Ada", "Güneşli kıyılar ve yemyeşil yollar", 0xFF53C978, 1f, 1f, 0xFFFFFFFF, 0f),
-        MapOption(1, "Buzul Sırtı", "Geniş buz düzlükleri ve dar geçitler", 0xFF91D8F2, 1.14f, 0.88f, 0xFFB7E8F4, 0.48f),
-        MapOption(2, "Kızıl Krater", "Kızıl taşlar ve uzun lav kıyıları", 0xFFE86B3D, 0.88f, 1.14f, 0xFFB64C35, 0.52f)
+        MapOption(0, "Zümrüt Ada", "Güneşli kıyılar ve yemyeşil yollar", 0xFF53C978, 1.45f, 1.45f, 0xFFFFFFFF, 0f),
+        MapOption(1, "Buzul Sırtı", "Geniş buz düzlükleri ve dar geçitler", 0xFF91D8F2, 1.60f, 1.38f, 0xFFB7E8F4, 0.48f),
+        MapOption(2, "Kızıl Krater", "Kızıl taşlar ve uzun lav kıyıları", 0xFFE86B3D, 1.38f, 1.60f, 0xFFB64C35, 0.52f)
     )
 
     @Volatile
