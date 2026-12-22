@@ -203,7 +203,7 @@ fun MenuScreen(
                     )
                 }
 
-                // Open unobstructed stage where the live animated 3D KayKit hero renders; tap to trigger action pose
+                // Open unobstructed stage where the live animated 3D hero renders; tap to trigger action pose
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

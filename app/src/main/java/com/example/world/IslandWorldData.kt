@@ -75,6 +75,14 @@ data class CottagePlacement(
     val roofHex: Long
 )
 
+data class VillageLandmark(
+    val modelPath: String,
+    val x: Float,
+    val z: Float,
+    val scale: Float,
+    val yaw: Float
+)
+
 data class OakTreePlacement(
     val x: Float,
     val z: Float,
@@ -132,15 +140,15 @@ object IslandWorldData {
     val maps = listOf(
         MapOption(
             0, "Zümrüt Ada", "Uçsuz yeşil kıyılar ve eski orman yolları",
-            0xFF53C978, 3.2f, 3.2f, 0xFFFFFFFF, 0f, "Kayıp Baharın Işığı"
+            0xFF3B8F69, 3.2f, 3.2f, 0xFF879781, 0.26f, "Kayıp Baharın Işığı"
         ),
         MapOption(
             1, "Buzul Sırtı", "Uzak buz rafları ve fırtınalı geçitler",
-            0xFF91D8F2, 3.5f, 3.7f, 0xFFB7E8F4, 0.48f, "Buzulun Son Işığı"
+            0xFF7898B8, 3.5f, 3.7f, 0xFF8199AE, 0.25f, "Buzulun Son Işığı"
         ),
         MapOption(
             2, "Kızıl Krater", "Geniş lav düzlükleri ve parçalanmış kaldera",
-            0xFFE86B3D, 3.8f, 3.6f, 0xFFB64C35, 0.52f, "Kalderanın Kalbi"
+            0xFFC65B41, 3.8f, 3.6f, 0xFF795B50, 0.30f, "Kalderanın Kalbi"
         )
     )
 
@@ -169,6 +177,7 @@ object IslandWorldData {
         val signpostX: Float,
         val signpostZ: Float,
         val cottages: List<CottagePlacement>,
+        val villageLandmarks: List<VillageLandmark>,
         val oakTrees: List<OakTreePlacement>,
         val sailboats: List<SailboatPlacement>,
         val props: List<PropPlacement>,
@@ -448,6 +457,7 @@ object IslandWorldData {
     val SIGNPOST_X: Float get() = activeGeometry.signpostX
     val SIGNPOST_Z: Float get() = activeGeometry.signpostZ
     val cottages: List<CottagePlacement> get() = activeGeometry.cottages
+    val villageLandmarks: List<VillageLandmark> get() = activeGeometry.villageLandmarks
     val oakTrees: List<OakTreePlacement> get() = activeGeometry.oakTrees
     val sailboats: List<SailboatPlacement> get() = activeGeometry.sailboats
     val props: List<PropPlacement> get() = activeGeometry.props
@@ -565,6 +575,29 @@ object IslandWorldData {
             )
             else -> emptyList()
         }
+        val villageBuildings = when (map.id) {
+            1 -> listOf(
+                VillageLandmark("models/village/House_2.glb", -12f, -11f, 3.1f, 18f),
+                VillageLandmark("models/village/Stable.glb", 12f, -11f, 3.1f, -22f),
+                VillageLandmark("models/village/Blacksmith.glb", -12f, 11f, 2.8f, 90f),
+                VillageLandmark("models/village/Bell_Tower.glb", 12f, 11f, 2.8f, -35f),
+                VillageLandmark("models/village/Inn.glb", 0f, -14f, 2.4f, 180f)
+            )
+            2 -> listOf(
+                VillageLandmark("models/village/Blacksmith.glb", -12f, -11f, 3.1f, 18f),
+                VillageLandmark("models/village/House_3.glb", 12f, -11f, 3.3f, -22f),
+                VillageLandmark("models/village/Mill.glb", -12f, 11f, 2.8f, 90f),
+                VillageLandmark("models/village/Bell_Tower.glb", 12f, 11f, 2.8f, -35f),
+                VillageLandmark("models/village/Inn.glb", 0f, -14f, 2.4f, 180f)
+            )
+            else -> listOf(
+                VillageLandmark("models/village/House_1.glb", -12f, -11f, 3.1f, 18f),
+                VillageLandmark("models/village/House_2.glb", 12f, -11f, 3.1f, -22f),
+                VillageLandmark("models/village/Inn.glb", -12f, 11f, 2.8f, 90f),
+                VillageLandmark("models/village/Bell_Tower.glb", 12f, 11f, 2.8f, -35f),
+                VillageLandmark("models/village/Mill.glb", 0f, -14f, 2.4f, 180f)
+            )
+        }
 
         return Geometry(
             platforms = (basePlatforms + extraPlatforms).map { p ->
@@ -649,6 +682,10 @@ object IslandWorldData {
                 val (x, z) = point(it.x, it.z)
                 it.copy(x = x, z = z, roofHex = tint(it.roofHex))
             },
+            villageLandmarks = villageBuildings.map { building ->
+                val (x, z) = point(building.x, building.z)
+                building.copy(x = x, z = z, scale = building.scale * scale)
+            },
             oakTrees = baseOakTrees.map {
                 val (x, z) = point(it.x, it.z)
                 it.copy(x = x, z = z, foliageHex = tint(it.foliageHex))
@@ -682,8 +719,9 @@ object IslandWorldData {
     fun isWalkable(x: Float, z: Float, bridgeMask: Int, gateOpen: Boolean): Boolean {
         val margin = 0.45f
         val onPlatform = platforms.any { p ->
-            abs(x - p.centerX) <= p.halfWidth - margin &&
-                abs(z - p.centerZ) <= p.halfDepth - margin
+            val normalizedX = (x - p.centerX) / (p.halfWidth - margin)
+            val normalizedZ = (z - p.centerZ) / (p.halfDepth - margin)
+            normalizedX * normalizedX + normalizedZ * normalizedZ <= 1f
         }
         if (onPlatform) {
             if (!gateOpen && z > GATE_Z - 0.6f && z < GATE_Z + 1.0f && abs(x) < GATE_HALF_WIDTH) {
@@ -737,7 +775,7 @@ object IslandWorldData {
                     buttonLabelTr = "Hızlı Adım",
                     badgeEmoji = "⚡",
                     canPerform = true,
-                    helperHintTr = "Merkezdeki İskelet Lordu'na yaklaş ve saldır! (${heroStyle.attackRange.toInt()}m menzil)"
+                    helperHintTr = "Son adadaki muhafıza yaklaş ve saldır! (${heroStyle.attackRange.toInt()}m menzil)"
                 )
             }
         }

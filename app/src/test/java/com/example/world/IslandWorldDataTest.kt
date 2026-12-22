@@ -135,6 +135,58 @@ class IslandWorldDataTest {
     }
 
     @Test
+    fun mapLandmarksUseDistinctLayoutsAndStayOnTheHub() {
+        try {
+            val landmarkLayouts = IslandWorldData.maps.map { map ->
+                IslandWorldData.selectMap(map.id)
+                val hub = IslandWorldData.platforms.first { it.id == "hub" }
+                assertEquals(5, IslandWorldData.villageLandmarks.size)
+                IslandWorldData.villageLandmarks.forEach { landmark ->
+                    assertTrue(
+                        "${map.nameTr} landmark is outside the hub",
+                        abs(landmark.x - hub.centerX) < hub.halfWidth &&
+                            abs(landmark.z - hub.centerZ) < hub.halfDepth
+                    )
+                }
+                IslandWorldData.villageLandmarks.map { it.modelPath }
+            }
+
+            assertNotEquals(landmarkLayouts[0], landmarkLayouts[1])
+            assertNotEquals(landmarkLayouts[1], landmarkLayouts[2])
+        } finally {
+            IslandWorldData.selectMap(0)
+        }
+    }
+
+    @Test
+    fun walkabilityFollowsTheNewOvalIslandEdges() {
+        try {
+            IslandWorldData.selectMap(0)
+            val hub = IslandWorldData.platforms.first { it.id == "hub" }
+
+            assertTrue(IslandWorldData.isWalkable(hub.centerX, hub.centerZ, 0, false))
+            assertTrue(
+                IslandWorldData.isWalkable(
+                    hub.centerX + hub.halfWidth * 0.8f,
+                    hub.centerZ,
+                    0,
+                    false
+                )
+            )
+            assertTrue(
+                !IslandWorldData.isWalkable(
+                    hub.centerX + hub.halfWidth * 0.8f,
+                    hub.centerZ + hub.halfDepth * 0.8f,
+                    0,
+                    false
+                )
+            )
+        } finally {
+            IslandWorldData.selectMap(0)
+        }
+    }
+
+    @Test
     fun storyQuestProgressCompletesAllCooperativeObjectives() {
         try {
             IslandWorldData.selectMap(2)

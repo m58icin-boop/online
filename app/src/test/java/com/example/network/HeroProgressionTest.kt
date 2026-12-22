@@ -7,6 +7,14 @@ import org.junit.Test
 class HeroProgressionTest {
 
     @Test
+    fun playableClassesUseDistinctReplacementRpgModels() {
+        val modelPaths = AvatarStyle.ALL.map { it.modelFile }
+
+        assertEquals(5, modelPaths.toSet().size)
+        assertTrue(modelPaths.all { it.startsWith("models/rpg/") })
+    }
+
+    @Test
     fun experienceCarriesAcrossLevelsAndRaisesCombatStats() {
         val style = AvatarStyle.byId(0)
         val start = HeroGear()

@@ -8,10 +8,10 @@ class GameContentUpdateManagerTest {
 
     @Test
     fun allowsOnlyGameAssetPaths() {
-        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/Knight.glb"))
-        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/Skeleton_Mage.glb"))
+        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/rpg/Warrior.glb"))
+        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/village/House_1.glb"))
         assertTrue(GameContentUpdateManager.isSafeAssetPath("audio/SunsetWalk.ogg"))
-        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/KAYKIT_LICENSE.txt"))
+        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/village/LICENSE.txt"))
 
         assertFalse(GameContentUpdateManager.isSafeAssetPath("../private.txt"))
         assertFalse(GameContentUpdateManager.isSafeAssetPath("models/../../private.txt"))
@@ -23,7 +23,7 @@ class GameContentUpdateManagerTest {
     @Test
     fun downloadsOnlyAssetsThatDifferFromBothInstalledSources() {
         val bundledModel = GameContentFile(
-            path = "models/Knight.glb",
+            path = "models/rpg/Warrior.glb",
             sha256 = "a".repeat(64),
             size = 100L
         )

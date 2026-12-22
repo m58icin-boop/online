@@ -57,7 +57,7 @@ import kotlin.random.Random
  * - Custom GLSL OceanWaterShader with vertex waves, Fresnel sky reflection, sun glints & foam
  * - Distance atmospheric fog (ColorAttribute.Fog) + dynamic PointLights
  * - Effects3D particle bursts, vertical sky light beams & camera shake
- * - Animated CC0 KayKit Adventurers heroes + Skeleton Warlord shared Raid Boss via gdx-gltf
+ * - Animated CC0 Quaternius RPG heroes and raid bosses via gdx-gltf
  */
 class KesifAdasiGame(
     private var roomCode: String,
@@ -117,7 +117,7 @@ class KesifAdasiGame(
             combatToastTimer = 0f
             lastBossAttackTs = 0L
             bossWarningTimer = 0f
-            bossAnimName = "Idle_Combat"
+            bossAnimName = "Idle"
             lastActionProcessedTs.clear()
             lastSyncedMeta = RoomMeta()
             inputState.setJoystick(0f, 0f)
@@ -156,7 +156,6 @@ class KesifAdasiGame(
 
     private lateinit var sunGateDoorInstance: ModelInstance
     private lateinit var guideArrowInstance: ModelInstance
-    private lateinit var windmillBladesInstance: ModelInstance
     private var guideArrowVisible: Boolean = false
 
     private data class SailboatAnim(
@@ -190,7 +189,7 @@ class KesifAdasiGame(
     private lateinit var plateBOff: ModelInstance
     private lateinit var plateBOn: ModelInstance
 
-    // Rigged KayKit GLB hero instances cached by avatar ID (0..4)
+    // Rigged GLB hero instances cached by avatar ID (0..4)
     private val playerInstances = mutableMapOf<String, ModelInstance>()
     private val playerAvatarIds = mutableMapOf<String, Int>()
     private val playerIsGltf = mutableMapOf<String, Boolean>()
@@ -200,7 +199,7 @@ class KesifAdasiGame(
     private val playersRenderScratch = mutableMapOf<String, PlayerNetState>()
     private val companionInstances = mutableMapOf<String, ModelInstance>()
 
-    // Live Menu Hero Showcase (selected KayKit GLB rendered crisp on the left pane)
+    // Live menu hero showcase
     private var previewAvatarId: Int = -1
     private var previewHeroInstance: ModelInstance? = null
     private var previewHeroIsGltf: Boolean = false
@@ -216,7 +215,7 @@ class KesifAdasiGame(
     private var bossIsGltf: Boolean = false
     private var bossAnimController: AnimationController? = null
     private var bossShadowInstance: ModelInstance? = null
-    private var bossAnimName: String = "Idle_Combat"
+    private var bossAnimName: String = "Idle"
     private var bossModelPath: String? = null
     private var bossRenderX: Float = 0f
     private var bossRenderZ: Float = -4.5f
@@ -287,8 +286,7 @@ class KesifAdasiGame(
         previewCamera.far = 40f
 
         val shaderConfig = DefaultShader.Config().apply {
-            // All 6 KayKit GLB rigs use exactly 41 bones (libGDX default is 12).
-            // 48 bones stays safely within GLES2/emulator vertex uniform limits (48 * 4 = 192 vec4s).
+            // The replacement Quaternius rigs use 32 bones; keep headroom for imported assets.
             numBones = 48
             numDirectionalLights = 2
             numPointLights = 2
@@ -442,56 +440,15 @@ class KesifAdasiGame(
         // Glowing 3D directional guide arrow floating near the player
         guideArrowInstance = ModelInstance(track(factory.createGuideArrow()))
 
-        // Iconic coastal lighthouse landmark on NE corner of central hub
-        val lhInst = ModelInstance(
-            track(factory.createLighthouse()),
-            IslandWorldData.LIGHTHOUSE_X,
-            0f,
-            IslandWorldData.LIGHTHOUSE_Z
-        )
-        staticInstances.add(lhInst)
-
-        // Coastal village cottages, windmill, dock pier, campfire, signpost & broadleaf oak groves
-        IslandWorldData.cottages.forEach { c ->
-            val inst = ModelInstance(track(factory.createCottage(c.roofHex)))
-            inst.transform.setToTranslation(c.x, 0f, c.z)
-            inst.transform.rotate(Vector3.Y, c.yaw)
-            staticInstances.add(inst)
+        // Distinct CC0 medieval landmarks make each map's hub read as a place, not a platform set.
+        IslandWorldData.villageLandmarks.forEach { landmark ->
+            val model = assetLoader.loadVillageModel(landmark.modelPath, IslandWorldData.activeMap.id)
+            val instance = ModelInstance(model)
+            instance.transform.setToTranslation(landmark.x, 0f, landmark.z)
+            instance.transform.rotate(Vector3.Y, landmark.yaw)
+            instance.transform.scale(landmark.scale, landmark.scale, landmark.scale)
+            staticInstances.add(instance)
         }
-        staticInstances.add(
-            ModelInstance(
-                track(factory.createWindmillTower()),
-                IslandWorldData.WINDMILL_X,
-                0f,
-                IslandWorldData.WINDMILL_Z
-            )
-        )
-        windmillBladesInstance = ModelInstance(
-            track(factory.createWindmillBlades()),
-            IslandWorldData.WINDMILL_X,
-            6.85f,
-            IslandWorldData.WINDMILL_Z + 1.92f
-        )
-        staticInstances.add(
-            ModelInstance(
-                track(factory.createDockPier()),
-                IslandWorldData.DOCK_X,
-                0f,
-                IslandWorldData.DOCK_Z
-            )
-        )
-        staticInstances.add(
-            ModelInstance(
-                track(factory.createCampfire()),
-                IslandWorldData.CAMPFIRE_X,
-                0f,
-                IslandWorldData.CAMPFIRE_Z
-            )
-        )
-        val signpostInst = ModelInstance(track(factory.createSignpost()))
-        signpostInst.transform.setToTranslation(IslandWorldData.SIGNPOST_X, 0f, IslandWorldData.SIGNPOST_Z)
-        signpostInst.transform.rotate(Vector3.Y, 22f)
-        staticInstances.add(signpostInst)
 
         val oakModels = mutableMapOf<Long, Model>()
         IslandWorldData.oakTrees.forEach { oak ->
@@ -1246,7 +1203,6 @@ class KesifAdasiGame(
         Gdx.gl.glDepthMask(true)
         modelBatch.begin(camera)
         renderGeometry(modelBatch, meta, includePlayers)
-        modelBatch.render(windmillBladesInstance, environment)
         sailboatInstances.forEach { modelBatch.render(it.instance, environment) }
         seagullInstances.forEach { modelBatch.render(it.instance, environment) }
         if (includePlayers && guideArrowVisible) {
@@ -1695,7 +1651,7 @@ class KesifAdasiGame(
             bossAnimController = if (loaded.isGltf && loaded.model.animations.size > 0) {
                 AnimationController(created).apply {
                     allowSameAnimation = true
-                    setAnimation("Idle_Combat", -1)
+                    setAnimation("Idle", -1)
                 }
             } else {
                 null
@@ -1722,14 +1678,13 @@ class KesifAdasiGame(
 
         bossAnimController?.let { ctrl ->
             val desired = when {
-                meta.isBossDefeated -> "Death_A"
+                meta.isBossDefeated -> "Death"
                 bossAttackAnimTimer > 0f -> bossAttackAnimationClip(meta.bossAttackId, bossVisual, inst.model)
-                moving -> "Walking_A"
-                else -> "Idle_Combat"
+                moving -> "Run"
+                else -> "Idle"
             }
             if (bossAnimName != desired) {
-                val hasClip = inst.model.getAnimation(desired) != null
-                val clip = if (hasClip) desired else "Idle"
+                val clip = availableAnimation(inst.model, desired, "Walk", "Walking_A", "Idle")
                 val loops = if (meta.isBossDefeated || bossAttackAnimTimer > 0f) 1 else -1
                 runCatching {
                     ctrl.animate(clip, loops, 1.0f, null, 0.16f)
@@ -1753,23 +1708,20 @@ class KesifAdasiGame(
     }
 
     private fun bossAttackAnimationClip(attackId: Int, visual: BossVisual, model: Model): String {
-        val preferred = when (attackId) {
-            1 -> "2H_Melee_Attack_Spin"
-            2 -> if (visual.modelPath == "models/Skeleton_Mage.glb") {
-                "Spellcast_Shoot"
-            } else {
-                "1H_Melee_Attack_Stab"
-            }
-            else -> "2H_Melee_Attack_Chop"
+        val preferred = when {
+            visual.modelPath.endsWith("/Wizard.glb") ||
+                visual.modelPath.endsWith("/Cleric.glb") -> listOf("Spell1", "Staff_Attack", "Attack", "Punch")
+            visual.modelPath.endsWith("/Rogue.glb") -> listOf("Dagger_Attack", "Attack", "Punch")
+            attackId == 1 -> listOf("Sword_Attack", "Attack", "Punch")
+            else -> listOf("Sword_Attack", "Attack", "Punch")
         }
-        return if (model.getAnimation(preferred) != null) {
-            preferred
-        } else if (model.getAnimation("1H_Melee_Attack_Chop") != null) {
-            "1H_Melee_Attack_Chop"
-        } else {
-            "Idle"
-        }
+        return availableAnimation(model, *preferred.toTypedArray(), "Idle")
     }
+
+    private fun availableAnimation(model: Model, vararg candidates: String): String =
+        candidates.firstOrNull { model.getAnimation(it) != null }
+            ?: model.animations.firstOrNull()?.id
+            ?: "Idle"
 
     private fun updateInterpolatedPlayers(
         dt: Float,
@@ -1840,7 +1792,7 @@ class KesifAdasiGame(
             val updated = target.copy(x = ix, y = bob, z = iz, yaw = iyaw)
             interpolatedPlayers[uid] = updated
 
-            // Smooth skeletal combat and locomotion animations for KayKit GLB heroes
+            // Map game actions onto each rig's own animation clip names.
             playerAnimControllers[uid]?.let { ctrl ->
                 val isLocal = uid == selfUid
                 val desiredAnim = when {
@@ -1852,19 +1804,20 @@ class KesifAdasiGame(
                 }
                 if (playerAnimNames[uid] != desiredAnim) {
                     val clipName = when {
-                        desiredAnim == "Death" -> listOf("Death_A", "Death_B").firstOrNull {
-                            instance.model.getAnimation(it) != null
-                        } ?: "Idle"
-                        desiredAnim == "Attack" -> listOf(
-                            "1H_Melee_Attack_Slash_Diagonal",
-                            "1H_Melee_Attack_Chop",
-                            "1H_Melee_Attack_Stab"
-                        ).firstOrNull { instance.model.getAnimation(it) != null } ?: "Idle"
-                        desiredAnim == "Hit" -> listOf("Hit_A", "Hit_B").firstOrNull {
-                            instance.model.getAnimation(it) != null
-                        } ?: "Idle"
-                        desiredAnim == "Running_A" && instance.model.getAnimation("Running_A") != null -> "Running_A"
-                        desiredAnim == "Running_A" && instance.model.getAnimation("Walking_A") != null -> "Walking_A"
+                        desiredAnim == "Death" -> availableAnimation(instance.model, "Death", "Death_A", "Idle")
+                        desiredAnim == "Attack" -> availableAnimation(
+                            instance.model,
+                            "Sword_Attack",
+                            "Dagger_Attack",
+                            "Staff_Attack",
+                            "Bow_Attack_Draw",
+                            "Spell1",
+                            "Attack",
+                            "Punch",
+                            "Idle"
+                        )
+                        desiredAnim == "Hit" -> availableAnimation(instance.model, "RecieveHit", "Hit_A", "Hit", "Idle")
+                        desiredAnim == "Running_A" -> availableAnimation(instance.model, "Run", "Running_A", "Walk", "Walking_A", "Idle")
                         else -> "Idle"
                     }
                     runCatching {
@@ -1913,13 +1866,6 @@ class KesifAdasiGame(
             val dx = sin(elapsed * 0.11f + idx * 1.4f) * 3.0f
             val dy = cos(elapsed * 0.22f + idx) * 0.4f
             inst.transform.setToTranslation(base.x + dx, base.y + dy, base.z)
-        }
-
-        // Smoothly spin windmill canvas sails around local Z axis
-        windmillBladesInstance.transform.apply {
-            idt()
-            setToTranslation(IslandWorldData.WINDMILL_X, 6.85f, IslandWorldData.WINDMILL_Z + 1.92f)
-            rotate(Vector3.Z, (elapsed * 42f) % 360f)
         }
 
         // Gentle wave bobbing and rolling for coastal sailboats
@@ -2158,12 +2104,12 @@ class KesifAdasiGame(
     private fun playPreviewFlourishOrIdle(inst: ModelInstance, preferAction: Boolean) {
         val ctrl = previewAnimController ?: return
         val candidates = if (preferAction) {
-            listOf("Cheer", "Wave", "1H_Melee_Attack_Chop", "Spellcast_Shoot", "Running_A", "Idle", "Idle_Combat")
+            listOf("Sword_Attack", "Staff_Attack", "Spell1", "Dagger_Attack", "Attack", "Run", "Idle")
         } else {
-            listOf("Idle", "Idle_Combat", "Walking_A")
+            listOf("Idle", "Walk", "Run")
         }
         val clip = candidates.firstOrNull { inst.model.getAnimation(it) != null } ?: return
-        val isAction = preferAction && clip != "Idle" && clip != "Idle_Combat"
+        val isAction = preferAction && clip != "Idle"
         previewPlayingAction = isAction
         previewAnimTimer = if (isAction) 1.25f else 0f
         runCatching {

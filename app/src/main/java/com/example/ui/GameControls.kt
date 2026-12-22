@@ -350,7 +350,7 @@ fun RolesGuideDialog(
                 }
 
                 Text(
-                    text = "Hedef: Adadaki 4 kristali yakıp İskelet Lordu'nu ortaya çıkarın! Onu yenince tüm takım Silah, Zırh ve Can seviyesi kazanır.",
+                    text = "Hedef: Adadaki 4 kristali yakıp son muhafızı ortaya çıkarın! Onu yenince tüm takım Silah, Zırh ve Can seviyesi kazanır.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = DeepLagoonInk
                 )
@@ -444,7 +444,7 @@ fun CelebrationOverlay(
                 )
                 Text(
                     text = if (lastLoot != null) {
-                        "İskelet Lordu (Lv.${lastLoot.bossWaveCleared}) mağlup oldu! Kalıcı ganimetlerin kaydedildi:"
+                        "Son Muhafız (Lv.${lastLoot.bossWaveCleared}) mağlup oldu! Kalıcı ganimetlerin kaydedildi:"
                     } else {
                         "Adadaki 4 kristalin tamamını birlikte yaktınız! Keşif Adası yeniden ışıl ışıl!"
                     },

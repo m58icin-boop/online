@@ -133,13 +133,7 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
         return builder.end()
     }
 
-    /**
-     * High-relief multi-tiered island terrain:
-     * - Meadow plateau: y = 0.0 to -0.48
-     * - Carved stone lip: y = -0.48 to -0.84
-     * - Wide golden beach ledge: y = -0.84 to -1.56 (safely above ocean y = -2.9!)
-     * - Deep stratified cliff foundation: y = -1.56 down to -6.8 (submerged cleanly below waves)
-     */
+    /** Layered oval island mesas with a grass crown, weathered stone shelf, and submerged cliff base. */
     fun createPlatform(halfW: Float, halfD: Float, grassHex: Long): Model {
         builder.begin()
         val w = halfW * 2f
@@ -147,7 +141,6 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
         val uvGrass = (maxOf(w, d) / 6f).coerceIn(1.5f, 4.5f)
         val uvStone = (maxOf(w, d) / 5f).coerceIn(1.5f, 5.0f)
 
-        // Lush meadow cap with crisp procedural grass texture
         val top = builder.part(
             "grass",
             GL20.GL_TRIANGLES,
@@ -155,9 +148,8 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
             mat(grassHex, specularStrength = 0.12f, shininess = 10f, texture = textures?.grass, uvScale = uvGrass)
         )
         top.setVertexTransform(Matrix4().setToTranslation(0f, -0.24f, 0f))
-        top.box(w, 0.48f, d)
+        top.cylinder(w, 0.48f, d, 16)
 
-        // Carved cobblestone rim framing the island plateau
         val stoneTrim = builder.part(
             "trim",
             GL20.GL_TRIANGLES,
@@ -165,9 +157,8 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
             mat(0xFFD5D0C3, specularStrength = 0.28f, shininess = 20f, texture = textures?.stone, uvScale = uvStone)
         )
         stoneTrim.setVertexTransform(Matrix4().setToTranslation(0f, -0.66f, 0f))
-        stoneTrim.box(w + 0.42f, 0.36f, d + 0.42f)
+        stoneTrim.cylinder(w + 0.55f, 0.36f, d + 0.55f, 16)
 
-        // Wide golden sandy beach shelf strictly above wave crests
         val sand = builder.part(
             "sand",
             GL20.GL_TRIANGLES,
@@ -175,9 +166,8 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
             mat(0xFFF6DFB0, specularStrength = 0.16f, shininess = 8f, texture = textures?.sand, uvScale = uvGrass)
         )
         sand.setVertexTransform(Matrix4().setToTranslation(0f, -1.20f, 0f))
-        sand.box(w + 1.15f, 0.72f, d + 1.15f)
+        sand.cylinder(w + 2.1f, 0.72f, d + 2.1f, 16)
 
-        // Deep stratified cliff base plunging cleanly down to y = -6.8
         val cliff = builder.part(
             "cliff",
             GL20.GL_TRIANGLES,
@@ -185,9 +175,8 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
             mat(0xFFB5A092, specularStrength = 0.18f, shininess = 12f, texture = textures?.cliff, uvScale = 2.6f)
         )
         cliff.setVertexTransform(Matrix4().setToTranslation(0f, -4.18f, 0f))
-        cliff.box(w - 0.15f, 5.24f, d - 0.15f)
+        cliff.cylinder(w - 0.15f, 5.24f, d - 0.15f, 16)
 
-        // Cobblestone plaza cross inside central hub
         if (halfW > 9f) {
             val stonePath = mat(
                 0xFFE5E0D4,
@@ -198,10 +187,10 @@ class LowPolyModelFactory(private val textures: ProceduralTextures? = null) {
             )
             val pNS = builder.part("pNS", GL20.GL_TRIANGLES, attrs, stonePath)
             pNS.setVertexTransform(Matrix4().setToTranslation(0f, 0.03f, 0f))
-            pNS.box(2.9f, 0.08f, d - 1.0f)
+            pNS.box(2.9f, 0.08f, d - 5.0f)
             val pEW = builder.part("pEW", GL20.GL_TRIANGLES, attrs, stonePath)
             pEW.setVertexTransform(Matrix4().setToTranslation(0f, 0.03f, 0f))
-            pEW.box(w - 1.0f, 0.08f, 2.9f)
+            pEW.box(w - 5.0f, 0.08f, 2.9f)
         }
         return builder.end()
     }

@@ -6,13 +6,14 @@ data class BossVisual(
 ) {
     companion object {
         private val roster = listOf(
-            BossVisual("İskelet Lordu", "models/Skeleton_Warrior.glb"),
-            BossVisual("Kemik Büyücüsü", "models/Skeleton_Mage.glb"),
-            BossVisual("Gölge Celladı", "models/Skeleton_Rogue.glb")
+            BossVisual("Kadim Savaşçı", "models/rpg/Warrior.glb"),
+            BossVisual("Rün Büyücüsü", "models/rpg/Wizard.glb"),
+            BossVisual("Gölge Düellocu", "models/rpg/Rogue.glb"),
+            BossVisual("Kutsal Muhafız", "models/rpg/Cleric.glb")
         )
         private val regionalTitles = mapOf(
-            1 to listOf("Buzul Muhafızı", "Ayaz Büyücüsü", "Donmuş Cellat"),
-            2 to listOf("Kül Savaşçısı", "Magma Kâhini", "Lav Celladı")
+            1 to listOf("Buzul Muhafızı", "Ayaz Kâhini", "Donmuş Cellat", "Kristal Şifacı"),
+            2 to listOf("Kül Savaşçısı", "Magma Kâhini", "Lav Celladı", "Alev Rahibi")
         )
 
         fun forWave(wave: Int, mapId: Int = 0): BossVisual {

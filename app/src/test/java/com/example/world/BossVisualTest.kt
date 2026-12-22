@@ -10,10 +10,11 @@ class BossVisualTest {
     fun bossModelsRotateThroughTheThreeWaveRoster() {
         val firstWave = BossVisual.forWave(1)
 
-        assertEquals("models/Skeleton_Warrior.glb", firstWave.modelPath)
+        assertEquals("models/rpg/Warrior.glb", firstWave.modelPath)
         assertNotEquals(firstWave, BossVisual.forWave(2))
         assertNotEquals(firstWave, BossVisual.forWave(3))
-        assertEquals(firstWave, BossVisual.forWave(4))
+        assertNotEquals(firstWave, BossVisual.forWave(4))
+        assertEquals(firstWave, BossVisual.forWave(5))
     }
 
     @Test

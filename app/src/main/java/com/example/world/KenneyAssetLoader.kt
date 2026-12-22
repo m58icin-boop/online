@@ -20,7 +20,7 @@ data class LoadedModel(
 )
 
 /**
- * Loads CC0 KayKit characters and the Quaternius birch environment model from game assets using gdx-gltf.
+ * Loads CC0 Quaternius RPG characters and environment models from game assets using gdx-gltf.
  *
  * Adapts glTF PBR baseColor textures to libGDX DefaultShader Diffuse attributes so characters render
  * vividly with zero extra PBR shader cost, and trims duplicate hand-slot weapon meshes so each hero
@@ -33,6 +33,7 @@ class KenneyAssetLoader(
 
     private val loadedSceneAssets = mutableListOf<SceneAsset>()
     private val characterCache = mutableMapOf<Int, LoadedModel>()
+    private val environmentCache = mutableMapOf<String, Model>()
 
     fun loadCharacterOrFallback(style: AvatarStyle): LoadedModel {
         characterCache[style.id]?.let { return it }
@@ -114,6 +115,26 @@ class KenneyAssetLoader(
         return LoadedModel(model, isGltf = true)
     }
 
+    fun loadVillageModel(path: String, mapId: Int): Model =
+        environmentCache.getOrPut(path) {
+            val model = requireNotNull(tryLoadGlb(path)) { "Required map model failed to load: $path" }
+            adaptPbrMaterialsForDefaultShader(model)
+            tintVillageMaterials(model, mapId)
+            model
+        }
+
+    private fun tintVillageMaterials(model: Model, mapId: Int) {
+        val tint = when (mapId) {
+            1 -> com.badlogic.gdx.graphics.Color(0.55f, 0.72f, 0.9f, 1f)
+            2 -> com.badlogic.gdx.graphics.Color(0.86f, 0.42f, 0.28f, 1f)
+            else -> return
+        }
+        val amount = if (mapId == 1) 0.18f else 0.12f
+        model.materials.forEach { material ->
+            (material.get(ColorAttribute.Diffuse) as? ColorAttribute)?.color?.lerp(tint, amount)
+        }
+    }
+
     fun loadCrystalOrFallback(colorHex: Long, lit: Boolean): Model =
         if (lit) {
             tryLoadGlb("models/crystal.glb") ?: fallback.createCrystal(colorHex, true)
@@ -150,8 +171,7 @@ class KenneyAssetLoader(
     }
 
     /**
-     * KayKit characters pack every weapon/shield variant under handslot.l / handslot.r.
-     * Keep only the hero's signature items by clearing parts on unused child nodes.
+     * Keep only the requested weapon meshes on assets that expose KayKit hand-slot nodes.
      */
     private fun pruneHandSlotProps(model: Model, slotName: String, keepNames: Set<String>) {
         val slotNode = model.getNode(slotName, true) ?: return
@@ -197,6 +217,6 @@ class KenneyAssetLoader(
     }
 
     companion object {
-        private const val DEFAULT_BOSS_MODEL_PATH = "models/Skeleton_Warrior.glb"
+        private const val DEFAULT_BOSS_MODEL_PATH = "models/rpg/Warrior.glb"
     }
 }
