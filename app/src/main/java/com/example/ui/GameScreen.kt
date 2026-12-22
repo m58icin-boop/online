@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -149,6 +150,83 @@ fun GameHudOverlay(
                         color = CloudCream,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
+                }
+            }
+        }
+
+        hud.bossMarker?.let { marker ->
+            val markerWidthPx = with(LocalDensity.current) { 196.dp.roundToPx() }
+            val markerHeightPx = with(LocalDensity.current) { 56.dp.roundToPx() }
+            val markerCenterX = (marker.screenX * widthPx).roundToInt()
+            val markerY = (marker.screenY * heightPx).roundToInt()
+            val left = (markerCenterX - markerWidthPx / 2)
+                .coerceIn(0, (constraints.maxWidth - markerWidthPx).coerceAtLeast(0))
+            val top = (markerY - markerHeightPx - 12)
+                .coerceIn(0, (constraints.maxHeight - markerHeightPx).coerceAtLeast(0))
+            val bossProgress = if (hud.bossMaxHp > 0) {
+                (hud.bossHp.toFloat() / hud.bossMaxHp.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = GlassDark,
+                border = BorderStroke(1.5.dp, CoralBerry),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .offset { IntOffset(left, top) }
+                    .width(196.dp)
+                    .testTag("boss_world_marker")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (!marker.isOnScreen) {
+                            Icon(
+                                imageVector = Icons.Rounded.Navigation,
+                                contentDescription = "Boss yönü",
+                                tint = SunAmber,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .graphicsLayer { rotationZ = marker.bearingDeg }
+                            )
+                        }
+                        Text(
+                            text = "${hud.bossNameTr} · Lv.${hud.bossWave}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = CloudCream,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${hud.bossHp}/${hud.bossMaxHp}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
+                            color = SunAmber
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { bossProgress },
+                        color = CoralBerry,
+                        trackColor = Color(0x66FFFFFF),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                    if (!marker.isOnScreen) {
+                        Text(
+                            text = "Boss · ${marker.distance.roundToInt()} m",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CloudCream.copy(alpha = 0.82f)
+                        )
+                    }
                 }
             }
         }
@@ -288,7 +366,7 @@ fun GameHudOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "💀 İskelet Lordu · Lv.${hud.bossWave}",
+                                    text = "💀 ${hud.bossNameTr} · Lv.${hud.bossWave}",
                                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                                     color = CloudCream
                                 )

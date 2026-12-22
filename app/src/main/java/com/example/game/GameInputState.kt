@@ -95,6 +95,14 @@ data class FloatingBubble(
     val isSelf: Boolean
 )
 
+data class BossScreenMarker(
+    val screenX: Float,
+    val screenY: Float,
+    val isOnScreen: Boolean,
+    val bearingDeg: Float,
+    val distance: Float
+)
+
 data class GameHudSnapshot(
     val litCrystals: Int = 0,
     val crystalMask: Int = 0,
@@ -120,6 +128,8 @@ data class GameHudSnapshot(
     val bossHp: Int = 0,
     val bossMaxHp: Int = 0,
     val bossWave: Int = 0,
+    val bossNameTr: String = "İskelet Lordu",
+    val bossMarker: BossScreenMarker? = null,
     val heroHp: Int = 100,
     val heroMaxHp: Int = 100,
     val heroGear: HeroGear = HeroGear(),

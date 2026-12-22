@@ -13,6 +13,12 @@ plugins {
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
+  sourceSets {
+    getByName("main") {
+      // These optional boss variants are downloaded through the in-app content updater.
+      assets.exclude("models/Skeleton_Mage.glb", "models/Skeleton_Rogue.glb")
+    }
+  }
 
   defaultConfig {
     applicationId = "com.aistudio.starvale.mmoqrz"

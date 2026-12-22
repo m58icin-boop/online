@@ -48,6 +48,14 @@ class Effects3D {
         val duration: Float
     )
 
+    private data class WarningBeam(
+        val instance: ModelInstance,
+        val x: Float,
+        val z: Float,
+        var age: Float,
+        val duration: Float
+    )
+
     private val builder = ModelBuilder()
     private val attrs = VertexAttributes.Usage.Position.toLong()
     private val models = mutableListOf<Model>()
@@ -56,11 +64,15 @@ class Effects3D {
     private val sparkModel: Model
     private val ringModel: Model
     private val warningModel: Model
+    private val bossWarningModels: List<Model>
+    private val heroShieldModel: Model
+    private val targetLockModel: Model
     private val beamModels = mutableMapOf<Int, ModelInstance>()
     private val conduitModels = mutableMapOf<Int, ModelInstance>()
     private val fireflyInstances = mutableListOf<Triple<ModelInstance, Vector3, Float>>()
     private val shockwaves = mutableListOf<Triple<ModelInstance, Float, Float>>() // instance, age, maxAge
     private val warningRings = mutableListOf<WarningRing>()
+    private val warningBeams = mutableListOf<WarningBeam>()
 
     private var ambientSpawnTimer = 0f
     private var trailTimer = 0f
@@ -90,13 +102,20 @@ class Effects3D {
             )
         )
 
-        warningModel = track(
+        warningModel = createWarningDisc(Color(1f, 0.12f, 0.08f, 0.32f), Color(1f, 0.12f, 0.08f, 0.62f))
+        bossWarningModels = listOf(
+            createWarningDisc(Color(1f, 0.12f, 0.08f, 0.34f), Color(1f, 0.12f, 0.08f, 0.72f)),
+            createWarningDisc(Color(1f, 0.58f, 0.12f, 0.30f), Color(1f, 0.38f, 0.06f, 0.70f)),
+            createWarningDisc(Color(0.68f, 0.24f, 1f, 0.30f), Color(0.55f, 0.12f, 1f, 0.72f))
+        )
+        heroShieldModel = createWarningDisc(Color(0.18f, 0.52f, 1f, 0.24f), Color(0.12f, 0.44f, 1f, 0.65f))
+        targetLockModel = track(
             builder.createCylinder(
-                2f, 0.06f, 2f, 24,
+                0.9f, 4.8f, 0.9f, 12,
                 Material(
-                    ColorAttribute.createDiffuse(Color(1f, 0.12f, 0.08f, 0.42f)),
-                    ColorAttribute.createEmissive(Color(1f, 0.12f, 0.08f, 0.7f)),
-                    BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.42f)
+                    ColorAttribute.createDiffuse(Color(0.68f, 0.24f, 1f, 0.18f)),
+                    ColorAttribute.createEmissive(Color(0.55f, 0.12f, 1f, 0.62f)),
+                    BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.34f)
                 ),
                 attrs
             )
@@ -159,6 +178,19 @@ class Effects3D {
         return m
     }
 
+    private fun createWarningDisc(diffuse: Color, emissive: Color): Model =
+        track(
+            builder.createCylinder(
+                2f, 0.06f, 2f, 24,
+                Material(
+                    ColorAttribute.createDiffuse(diffuse),
+                    ColorAttribute.createEmissive(emissive),
+                    BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, diffuse.a)
+                ),
+                attrs
+            )
+        )
+
     private fun hexToColor(hex: Long): Color {
         val r = ((hex shr 16) and 0xFF) / 255f
         val g = ((hex shr 8) and 0xFF) / 255f
@@ -206,9 +238,84 @@ class Effects3D {
     }
 
     fun spawnWarningCircle(x: Float, z: Float, radius: Float, duration: Float = 0.9f) {
-        val instance = ModelInstance(warningModel)
-        instance.transform.setToTranslation(x, 0.14f, z)
+        addWarningRing(warningModel, x, z, radius, duration)
+    }
+
+    fun spawnBossTelegraph(attackId: Int, x: Float, z: Float, radius: Float, duration: Float = 0.85f) {
+        val model = bossWarningModels[attackId.coerceIn(0, bossWarningModels.lastIndex)]
+        when (attackId) {
+            1 -> {
+                addWarningRing(model, x, z, radius * 0.5f, duration)
+                addWarningRing(model, x, z, radius * 0.74f, duration)
+                addWarningRing(model, x, z, radius, duration)
+            }
+            2 -> {
+                addWarningRing(model, x, z, radius, duration)
+                addWarningBeam(x, z, duration)
+            }
+            else -> addWarningRing(model, x, z, radius, duration)
+        }
+    }
+
+    fun spawnBossImpact(attackId: Int, x: Float, z: Float) {
+        val (color, count, speed) = when (attackId) {
+            1 -> Triple(0xFFFFA52F, 46, 9.5f)
+            2 -> Triple(0xFFB56BFF, 32, 8.2f)
+            else -> Triple(0xFFFF493D, 38, 8.8f)
+        }
+        spawnBurst(x, if (attackId == 2) 1.5f else 0.85f, z, color, count, speed)
+    }
+
+    fun spawnHeroSkill(
+        avatarId: Int,
+        heroX: Float,
+        heroZ: Float,
+        bossX: Float,
+        bossZ: Float,
+        bodyColorHex: Long,
+        hatColorHex: Long
+    ) {
+        when (avatarId) {
+            0 -> {
+                addWarningRing(heroShieldModel, heroX, heroZ, 3.2f, 0.72f)
+                spawnBurst(heroX, 1.2f, heroZ, bodyColorHex, count = 28, speed = 5.8f)
+                spawnBurst(bossX, 1.6f, bossZ, hatColorHex, count = 26, speed = 6.5f)
+            }
+            1 -> {
+                addWarningRing(bossWarningModels[1], bossX, bossZ, 5.4f, 0.58f)
+                addWarningRing(bossWarningModels[1], bossX, bossZ, 3.8f, 0.58f)
+                spawnBurst(bossX, 0.65f, bossZ, 0xFFFF9F1C, count = 44, speed = 9f)
+            }
+            2 -> {
+                addWarningRing(bossWarningModels[2], bossX, bossZ, 2.8f, 0.7f)
+                addWarningBeam(bossX, bossZ, 0.7f)
+                spawnBurst(bossX, 3.2f, bossZ, 0xFFB084FF, count = 40, speed = 7.8f)
+            }
+            3 -> {
+                spawnBurst(heroX, 1.2f, heroZ, bodyColorHex, count = 26, speed = 9f)
+                addWarningRing(bossWarningModels[2], bossX, bossZ, 2.4f, 0.42f)
+                spawnBurst(bossX, 1.4f, bossZ, hatColorHex, count = 30, speed = 10f)
+            }
+            else -> {
+                for (strike in -1..1) {
+                    val strikeX = bossX + strike * 2f
+                    addWarningRing(bossWarningModels[1], strikeX, bossZ, 1.5f, 0.52f)
+                    spawnBurst(strikeX, 3.4f, bossZ, hatColorHex, count = 12, speed = 6f)
+                }
+            }
+        }
+    }
+
+    private fun addWarningBeam(x: Float, z: Float, duration: Float) {
+        val beam = ModelInstance(targetLockModel)
+        beam.transform.setToTranslation(x, 2.4f, z)
+        warningBeams.add(WarningBeam(beam, x, z, 0f, duration))
+    }
+
+    private fun addWarningRing(model: Model, x: Float, z: Float, radius: Float, duration: Float) {
+        val instance = ModelInstance(model)
         val safeRadius = radius.coerceAtLeast(0.5f)
+        instance.transform.setToTranslation(x, 0.14f, z)
         instance.transform.scale(safeRadius, 1f, safeRadius)
         warningRings.add(WarningRing(instance, safeRadius, 0f, duration.coerceAtLeast(0.1f)))
     }
@@ -365,6 +472,23 @@ class Effects3D {
                 warning.instance.transform.scale(warning.radius * pulse, 1f, warning.radius * pulse)
             }
         }
+
+        val beamIterator = warningBeams.iterator()
+        while (beamIterator.hasNext()) {
+            val warning = beamIterator.next()
+            warning.age += dt
+            if (warning.age >= warning.duration) {
+                beamIterator.remove()
+            } else {
+                val progress = warning.age / warning.duration
+                val pulse = 0.75f + sin(warning.age * 22f) * 0.18f
+                warning.instance.transform.idt()
+                warning.instance.transform.setToTranslation(warning.x, 2.4f, warning.z)
+                warning.instance.transform.scale(pulse, 1f, pulse)
+                (warning.instance.materials.firstOrNull()?.get(BlendingAttribute.Type) as? BlendingAttribute)
+                    ?.opacity = (1f - progress) * 0.45f
+            }
+        }
     }
 
     fun render(batch: ModelBatch, crystalMask: Int, elapsed: Float) {
@@ -390,6 +514,7 @@ class Effects3D {
         // Expanding shockwaves & particles
         shockwaves.forEach { (inst, _, _) -> batch.render(inst) }
         warningRings.forEach { batch.render(it.instance) }
+        warningBeams.forEach { batch.render(it.instance) }
         particles.forEach { p -> batch.render(p.instance) }
     }
 
@@ -399,6 +524,7 @@ class Effects3D {
         particles.clear()
         shockwaves.clear()
         warningRings.clear()
+        warningBeams.clear()
     }
 
     companion object {

@@ -31,6 +31,7 @@ import com.example.network.RoomRepository
 import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
 import com.example.world.AtmosphericSkyDome
+import com.example.world.BossVisual
 import com.example.world.IslandWorldData
 import com.example.world.KenneyAssetLoader
 import com.example.world.LowPolyModelFactory
@@ -215,6 +216,7 @@ class KesifAdasiGame(
     private var bossAnimController: AnimationController? = null
     private var bossShadowInstance: ModelInstance? = null
     private var bossAnimName: String = "Idle_Combat"
+    private var bossModelPath: String? = null
     private var bossRenderX: Float = 0f
     private var bossRenderZ: Float = -4.5f
     private var bossRenderYaw: Float = 0f
@@ -1005,8 +1007,15 @@ class KesifAdasiGame(
                     if (heroStyle.activeSkillDashSec > 0f) {
                         dashTimer = maxOf(dashTimer, heroStyle.activeSkillDashSec)
                     }
-                    effects3D.spawnBurst(localPos.x, 1.2f, localPos.z, heroStyle.bodyColorHex, count = 24, speed = 5.8f)
-                    effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, heroStyle.hatColorHex, count = 36, speed = 8.0f)
+                    effects3D.spawnHeroSkill(
+                        initialAvatarId,
+                        localPos.x,
+                        localPos.z,
+                        meta.bossX,
+                        meta.bossZ,
+                        heroStyle.bodyColorHex,
+                        heroStyle.hatColorHex
+                    )
                     triggerCameraShake(0.28f, 0.38f)
                     gameAudio?.playAttack(initialAvatarId)
                     optimisticBossHpFloor = (meta.bossHp - damage).coerceAtLeast(0)
@@ -1040,7 +1049,12 @@ class KesifAdasiGame(
         if (meta.isBossActive && meta.bossAttackTs > lastBossAttackTs) {
             lastBossAttackTs = meta.bossAttackTs
             bossWarningTimer = 0.85f
-            effects3D.spawnWarningCircle(meta.bossAttackX, meta.bossAttackZ, meta.bossAttackRadius)
+            effects3D.spawnBossTelegraph(
+                meta.bossAttackId,
+                meta.bossAttackX,
+                meta.bossAttackZ,
+                meta.bossAttackRadius
+            )
             showCombatToast(
                 when (meta.bossAttackId) {
                     1 -> "Dikkat: Şok dalgası!"
@@ -1054,7 +1068,11 @@ class KesifAdasiGame(
             bossWarningTimer = (bossWarningTimer - dt).coerceAtLeast(0f)
             if (bossWarningTimer == 0f && meta.isBossActive) {
                 bossAttackAnimTimer = 0.72f
-                effects3D.spawnBurst(meta.bossAttackX, 0.9f, meta.bossAttackZ, 0xFFEF4444, count = 30, speed = 7.0f)
+                effects3D.spawnBossImpact(
+                    meta.bossAttackId,
+                    meta.bossAttackX,
+                    meta.bossAttackZ
+                )
                 val distance = hypot(localPos.x - meta.bossAttackX, localPos.z - meta.bossAttackZ)
                 if (distance <= meta.bossAttackRadius) {
                     val afterArmor = (meta.bossAttackDamage - currentGear.totalArmor(heroStyle)).coerceAtLeast(4)
@@ -1172,6 +1190,8 @@ class KesifAdasiGame(
                     bossHp = meta.bossHp,
                     bossMaxHp = meta.bossMaxHp,
                     bossWave = meta.bossWave,
+                    bossNameTr = BossVisual.forWave(meta.bossWave).titleTr,
+                    bossMarker = buildBossScreenMarker(meta),
                     heroHp = localHeroHp,
                     heroMaxHp = heroMaxHp,
                     heroGear = currentGear,
@@ -1334,7 +1354,10 @@ class KesifAdasiGame(
             bossRenderZ = meta.bossZ
             effects3D.spawnBurst(meta.bossX, 2.2f, meta.bossZ, 0xFFEF4444, count = 48, speed = 9.0f)
             triggerCameraShake(0.55f, 0.62f)
-            showCombatToast("💀 İskelet Lordu Lv.${meta.bossWave} ortaya çıktı!", 2.4f)
+            showCombatToast(
+                "💀 ${BossVisual.forWave(meta.bossWave).titleTr} ortaya çıktı!",
+                2.4f
+            )
         }
         // Shared Raid Boss defeated -> grant Silah + Zırh + Can loot upgrades!
         if (meta.isBossDefeated && meta.bossWave > lastLootedWave) {
@@ -1630,11 +1653,14 @@ class KesifAdasiGame(
 
     private fun updateBossInstance(dt: Float, meta: RoomMeta) {
         if (!meta.isBossActive && !meta.isBossDefeated) return
-        val inst = bossInstance ?: run {
-            val loaded = assetLoader.loadBossOrFallback()
+        val bossVisual = BossVisual.forWave(meta.bossWave)
+        if (bossInstance == null || bossModelPath != bossVisual.modelPath) {
+            val loaded = assetLoader.loadBossOrFallback(meta.bossWave)
             val created = ModelInstance(loaded.model)
             bossIsGltf = loaded.isGltf
             bossInstance = created
+            bossModelPath = bossVisual.modelPath
+            bossAnimName = ""
             bossAnimController = if (loaded.isGltf && loaded.model.animations.size > 0) {
                 AnimationController(created).apply {
                     allowSameAnimation = true
@@ -1646,8 +1672,8 @@ class KesifAdasiGame(
             playerShadowModel?.let { sModel ->
                 bossShadowInstance = ModelInstance(sModel)
             }
-            created
         }
+        val inst = bossInstance ?: return
 
         val alpha = (dt * 6f).coerceIn(0f, 1f)
         val dx = meta.bossX - bossRenderX
@@ -1666,7 +1692,7 @@ class KesifAdasiGame(
         bossAnimController?.let { ctrl ->
             val desired = when {
                 meta.isBossDefeated -> "Death_A"
-                bossAttackAnimTimer > 0f -> "1H_Melee_Attack_Chop"
+                bossAttackAnimTimer > 0f -> bossAttackAnimationClip(meta.bossAttackId, bossVisual, inst.model)
                 moving -> "Walking_A"
                 else -> "Idle_Combat"
             }
@@ -1692,6 +1718,25 @@ class KesifAdasiGame(
             idt()
             setToTranslation(bossRenderX, 0.06f, bossRenderZ)
             scale(2.4f, 1f, 2.4f)
+        }
+    }
+
+    private fun bossAttackAnimationClip(attackId: Int, visual: BossVisual, model: Model): String {
+        val preferred = when (attackId) {
+            1 -> "2H_Melee_Attack_Spin"
+            2 -> if (visual.modelPath == "models/Skeleton_Mage.glb") {
+                "Spellcast_Shoot"
+            } else {
+                "1H_Melee_Attack_Stab"
+            }
+            else -> "2H_Melee_Attack_Chop"
+        }
+        return if (model.getAnimation(preferred) != null) {
+            preferred
+        } else if (model.getAnimation("1H_Melee_Attack_Chop") != null) {
+            "1H_Melee_Attack_Chop"
+        } else {
+            "Idle"
         }
     }
 
@@ -1929,6 +1974,37 @@ class KesifAdasiGame(
                 screenX = nx,
                 screenY = ny,
                 isSelf = p.uid == selfUid
+            )
+        }
+
+        private fun buildBossScreenMarker(meta: RoomMeta): BossScreenMarker? {
+            if (!meta.isBossActive || Gdx.graphics.width <= 0 || Gdx.graphics.height <= 0) return null
+
+            projectedPos.set(bossRenderX, 4.1f, bossRenderZ)
+            camera.project(projectedPos)
+
+            val width = Gdx.graphics.width.toFloat()
+            val height = Gdx.graphics.height.toFloat()
+            val rawX = projectedPos.x / width
+            val rawY = 1f - projectedPos.y / height
+            val inFront = projectedPos.z in 0f..1f
+            val bearing = Math.toDegrees(
+                atan2(
+                    (bossRenderX - camera.position.x).toDouble(),
+                    (bossRenderZ - camera.position.z).toDouble()
+                ) - atan2(camera.direction.x.toDouble(), camera.direction.z.toDouble())
+            ).toFloat()
+            val relativeBearing = ((bearing + 540f) % 360f) - 180f
+            val onScreen = inFront && rawX in 0.05f..0.95f && rawY in 0.08f..0.92f
+
+            return BossScreenMarker(
+                screenX = if (inFront) rawX.coerceIn(0.06f, 0.94f) else {
+                    if (relativeBearing >= 0f) 0.9f else 0.1f
+                },
+                screenY = if (inFront) rawY.coerceIn(0.08f, 0.92f) else 0.12f,
+                isOnScreen = onScreen,
+                bearingDeg = relativeBearing,
+                distance = hypot(bossRenderX - localPos.x, bossRenderZ - localPos.z)
             )
         }
     }

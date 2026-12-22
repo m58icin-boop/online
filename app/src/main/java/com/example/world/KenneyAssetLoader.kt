@@ -56,20 +56,35 @@ class KenneyAssetLoader(
         return loaded
     }
 
-    private var bossCache: LoadedCharacterModel? = null
+    private val bossCache = mutableMapOf<String, LoadedCharacterModel>()
 
-    fun loadBossOrFallback(): LoadedCharacterModel {
-        bossCache?.let { return it }
-        val gltfModel = tryLoadGlb("models/Skeleton_Warrior.glb")
+    fun loadBossOrFallback(wave: Int): LoadedCharacterModel {
+        val visual = BossVisual.forWave(wave)
+        bossCache[visual.modelPath]?.let { return it }
+
+        var gltfModel = tryLoadGlb(visual.modelPath)
+        if (gltfModel == null && visual.modelPath != DEFAULT_BOSS_MODEL_PATH) {
+            gltfModel = bossCache[DEFAULT_BOSS_MODEL_PATH]?.takeIf { it.isGltf }?.model
+                ?: tryLoadGlb(DEFAULT_BOSS_MODEL_PATH)
+            if (gltfModel != null && bossCache[DEFAULT_BOSS_MODEL_PATH] == null) {
+                bossCache[DEFAULT_BOSS_MODEL_PATH] = LoadedCharacterModel(gltfModel, isGltf = true)
+            }
+        }
         val loaded = if (gltfModel != null) {
             adaptPbrMaterialsForDefaultShader(gltfModel)
-            DebugLogBuffer.log("GFX", "Boss yüklendi: Skeleton_Warrior.glb (anim=${gltfModel.animations.size})")
+            DebugLogBuffer.log(
+                "GFX",
+                "Boss yüklendi: ${visual.modelPath} (anim=${gltfModel.animations.size})"
+            )
             LoadedCharacterModel(gltfModel, isGltf = true)
         } else {
-            DebugLogBuffer.log("GFX", "Boss fallback kullanıldı")
+            DebugLogBuffer.log("GFX", "Boss fallback kullanıldı: ${visual.modelPath}")
             LoadedCharacterModel(fallback.createCreature(false), isGltf = false)
         }
-        bossCache = loaded
+        bossCache[visual.modelPath] = loaded
+        if (visual.modelPath == DEFAULT_BOSS_MODEL_PATH) {
+            bossCache[DEFAULT_BOSS_MODEL_PATH] = loaded
+        }
         return loaded
     }
 
@@ -150,9 +165,15 @@ class KenneyAssetLoader(
             .filter { !it.isGltf }
             .forEach { runCatching { it.model.dispose() } }
         characterCache.clear()
-        bossCache?.takeIf { !it.isGltf }?.let { runCatching { it.model.dispose() } }
-        bossCache = null
+        bossCache.values
+            .filter { !it.isGltf }
+            .forEach { runCatching { it.model.dispose() } }
+        bossCache.clear()
         loadedSceneAssets.forEach { runCatching { it.dispose() } }
         loadedSceneAssets.clear()
+    }
+
+    companion object {
+        private const val DEFAULT_BOSS_MODEL_PATH = "models/Skeleton_Warrior.glb"
     }
 }

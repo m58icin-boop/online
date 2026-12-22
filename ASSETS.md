@@ -12,6 +12,7 @@ code; hero and boss models use rigged low-poly assets.
 | Asset | Use | Source | License |
 |---|---|---|---|
 | KayKit Adventurers Character Pack | Five rigged player characters and animation clips | [KayKit](https://kaylousberg.com/game-assets) | CC0 1.0; see `app/src/main/assets/models/KAYKIT_LICENSE.txt` |
+| KayKit Character Pack: Skeletons | Animated warrior, mage, and rogue boss variants | [Official GitHub pack](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0) | CC0 1.0; see `app/src/main/assets/models/KAYKIT_SKELETONS_LICENSE.txt` |
 | RPG Audio | Selected footsteps, melee, interaction, gate, and loot effects | [Kenney](https://kenney.nl/assets/rpg-audio) | CC0 1.0; see `app/src/main/assets/audio/kenney/LICENSE.txt` |
 | Sunset Walk | Looping ambient background music | [KiluaBoy on OpenGameArt](https://opengameart.org/content/sunset-walk-ambient-quiet-sweet-loop) | CC0 1.0 |
 | Fredoka | Headings and display text | [Google Fonts](https://fonts.google.com/specimen/Fredoka) | SIL Open Font License 1.1; see `licenses/fonts/Fredoka-OFL.txt` |
@@ -20,6 +21,10 @@ code; hero and boss models use rigged low-poly assets.
 Downloaded audio is stored under `app/src/main/assets/audio/`; fonts are
 packaged under `app/src/main/res/font/`. Character models and their animation
 clips are included in `app/src/main/assets/models/`.
+The shared boss rotates between three original KayKit skeleton variants by wave.
+These CC0 assets are original alternatives, not copied from Mobile Legends: Bang Bang.
+The Mage and Rogue variants are excluded from the APK and fetched by the existing
+content updater; if they are unavailable, the bundled Warrior remains the fallback.
 
 The island, water, sky, environmental props, particles, and lighting are
 procedurally generated in the project source and are not third-party assets.

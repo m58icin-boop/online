@@ -9,6 +9,7 @@ class GameContentUpdateManagerTest {
     @Test
     fun allowsOnlyGameAssetPaths() {
         assertTrue(GameContentUpdateManager.isSafeAssetPath("models/Knight.glb"))
+        assertTrue(GameContentUpdateManager.isSafeAssetPath("models/Skeleton_Mage.glb"))
         assertTrue(GameContentUpdateManager.isSafeAssetPath("audio/SunsetWalk.ogg"))
         assertTrue(GameContentUpdateManager.isSafeAssetPath("models/KAYKIT_LICENSE.txt"))
 
@@ -29,6 +30,7 @@ class GameContentUpdateManagerTest {
         val changedModel = bundledModel.copy(sha256 = "b".repeat(64), size = 120L)
 
         assertTrue(shouldDownloadGameContentFile(changedModel, bundledModel, overlayMatchesRemote = false))
+        assertTrue(shouldDownloadGameContentFile(changedModel, null, overlayMatchesRemote = false))
         assertFalse(shouldDownloadGameContentFile(bundledModel, bundledModel, overlayMatchesRemote = false))
         assertFalse(shouldDownloadGameContentFile(changedModel, bundledModel, overlayMatchesRemote = true))
     }
