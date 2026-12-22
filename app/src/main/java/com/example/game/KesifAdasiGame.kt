@@ -51,6 +51,7 @@ import net.mgsx.gltf.scene3d.attributes.PBRCubemapAttribute
 import net.mgsx.gltf.scene3d.attributes.PBRColorAttribute
 import net.mgsx.gltf.scene3d.attributes.PBRFloatAttribute
 import net.mgsx.gltf.scene3d.attributes.PBRTextureAttribute
+import net.mgsx.gltf.scene3d.lights.DirectionalShadowLight
 import net.mgsx.gltf.scene3d.scene.SceneManager
 import net.mgsx.gltf.scene3d.shaders.PBRDepthShaderProvider
 import net.mgsx.gltf.scene3d.shaders.PBRShaderProvider
@@ -132,7 +133,6 @@ class KesifAdasiGame(
             bossInstance = null
             bossIsGltf = false
             bossAnimController = null
-            bossShadowInstance = null
             bossModelPath = null
             bossRenderX = 0f
             bossRenderZ = -4.5f
@@ -150,7 +150,7 @@ class KesifAdasiGame(
     private lateinit var sceneManager: SceneManager
     private lateinit var environment: Environment
     private lateinit var previewEnvironment: Environment
-    private lateinit var sunLight: DirectionalLight
+    private lateinit var sunLight: DirectionalShadowLight
     private var diffuseIbl: Cubemap? = null
     private var specularIbl: Cubemap? = null
     private var brdfLut: Texture? = null
@@ -176,8 +176,6 @@ class KesifAdasiGame(
     private var startupFrames: Int = 0
     private val cloudInstances = mutableListOf<Pair<ModelInstance, Vector3>>()
     private var activeCrystalLight: PointLight? = null
-    private var playerShadowModel: Model? = null
-    private val playerShadowInstances = mutableMapOf<String, ModelInstance>()
 
     private lateinit var sunGateDoorInstance: ModelInstance
     private lateinit var guideArrowInstance: ModelInstance
@@ -241,13 +239,11 @@ class KesifAdasiGame(
     private var previewPlayingAction: Boolean = false
     private var previewPedestalInstance: ModelInstance? = null
     private var previewRingInstance: ModelInstance? = null
-    private var previewShadowInstance: ModelInstance? = null
 
     // Shared Raid Boss (Skeleton Warlord GLB)
     private var bossInstance: ModelInstance? = null
     private var bossIsGltf: Boolean = false
     private var bossAnimController: AnimationController? = null
-    private var bossShadowInstance: ModelInstance? = null
     private var bossAnimName: String = "Idle"
     private var bossModelPath: String? = null
     private var bossRenderX: Float = 0f
@@ -339,7 +335,10 @@ class KesifAdasiGame(
             set(ColorAttribute(ColorAttribute.AmbientLight, 0.50f, 0.56f, 0.65f, 1f))
             set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
             set(FogAttribute.createFog(18f, 110f, 1f))
-            sunLight = DirectionalLight().set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f)
+            sunLight = DirectionalShadowLight(1024, 1024, 96f, 96f, 1f, 180f).apply {
+                set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f)
+                setCenter(0f, 0f, 0f)
+            }
             add(sunLight)
             add(DirectionalLight().set(0.36f, 0.56f, 0.80f, 0.65f, -0.35f, 0.68f))
             add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
@@ -390,7 +389,6 @@ class KesifAdasiGame(
         assetLoader = KenneyAssetLoader(factory) { inputState.contentRootPath }
 
         buildWorldModels()
-        previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
         Gdx.app.log("KesifAdasi", "3D world ready (PBR SceneManager + 48-bone shaders)")
     }
 
@@ -444,22 +442,17 @@ class KesifAdasiGame(
         interpolatedPlayers.clear()
         playersRenderScratch.clear()
         companionInstances.clear()
-        playerShadowInstances.clear()
         previewAvatarId = -1
         previewHeroInstance = null
         previewAnimController = null
         previewPedestalInstance = null
         previewRingInstance = null
-        previewShadowInstance = null
         bossInstance = null
         bossAnimController = null
-        bossShadowInstance = null
-        playerShadowModel = null
 
         assetLoader = KenneyAssetLoader(factory) { inputState.contentRootPath }
         buildPreviewPedestal()
         buildWorldModels()
-        previewShadowInstance = playerShadowModel?.let { ModelInstance(it) }
         builtMapId = IslandWorldData.activeMap.id
         lastEngineError = null
         Gdx.app.log("KesifAdasi", "Harita yüklendi: ${IslandWorldData.activeMap.nameTr}")
@@ -690,18 +683,6 @@ class KesifAdasiGame(
             )
         }
 
-        // Lightweight flat contact shadow disc for characters (replaces heavy 3D shadow map pass!)
-        playerShadowModel = track(
-            com.badlogic.gdx.graphics.g3d.utils.ModelBuilder().createCylinder(
-                1.05f, 0.02f, 1.05f, 10,
-                com.badlogic.gdx.graphics.g3d.Material(
-                    ColorAttribute.createDiffuse(0.05f, 0.12f, 0.18f, 1f),
-                    com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.34f)
-                ),
-                com.badlogic.gdx.graphics.VertexAttributes.Usage.Position.toLong()
-            )
-        )
-
         // Defer ModelCache batching to frame 2 so frame 1 commits immediately to SurfaceSyncGroup
         com.example.network.DebugLogBuffer.log(
             "GFX",
@@ -898,7 +879,6 @@ class KesifAdasiGame(
             localHeroHp = heroMaxHp
             bossInstance = null
             bossAnimController = null
-            bossShadowInstance = null
             bossModelPath = null
             lastSyncedMeta = nextSection
             lastHostSyncMs = nowMs
@@ -1315,21 +1295,17 @@ class KesifAdasiGame(
         cloudInstances.forEach { (inst, _) -> sceneManager.getRenderableProviders().add(inst) }
         sceneManager.setCamera(camera)
         sceneManager.update(Gdx.graphics.deltaTime)
+        sunLight.setCenter(localPos.x, 0f, localPos.z)
+        sceneManager.renderShadows()
         sceneManager.renderColors()
 
         // Pass 3: Fast GLSL animated ocean waves (depth-read only so water never floods terrain)
         oceanShader.render(camera, elapsed)
 
-        // Pass 4: Lightweight contact shadows + additive 3D particles & sky beams
+        // Pass 4: Additive 3D particles & sky beams
         Gdx.gl.glDepthMask(false)
         val batch = sceneManager.getBatch()
         batch.begin(camera)
-        if (includePlayers) {
-            playerShadowInstances.values.forEach { batch.render(it) }
-            if (meta.isBossActive) {
-                bossShadowInstance?.let { batch.render(it) }
-            }
-        }
         effects3D.render(sceneManager, environment, meta.crystalMask, elapsed)
         batch.end()
         Gdx.gl.glDepthMask(true)
@@ -1760,9 +1736,6 @@ class KesifAdasiGame(
             } else {
                 null
             }
-            playerShadowModel?.let { sModel ->
-                bossShadowInstance = ModelInstance(sModel)
-            }
         }
         val inst = bossInstance ?: return
 
@@ -1804,11 +1777,6 @@ class KesifAdasiGame(
         inst.transform.rotate(Vector3.Y, bossRenderYaw)
         inst.transform.scale(scale, scale, scale)
 
-        bossShadowInstance?.transform?.apply {
-            idt()
-            setToTranslation(bossRenderX, 0.06f, bossRenderZ)
-            scale(2.4f, 1f, 2.4f)
-        }
     }
 
     private fun bossAttackAnimationClip(attackId: Int, visual: BossVisual, model: Model): String {
@@ -1850,7 +1818,6 @@ class KesifAdasiGame(
                 playerIsGltf.remove(deadUid)
                 playerAnimControllers.remove(deadUid)
                 playerAnimNames.remove(deadUid)
-                playerShadowInstances.remove(deadUid)
                 interpolatedPlayers.remove(deadUid)
                 companionInstances.remove(deadUid)
             }
@@ -1958,11 +1925,6 @@ class KesifAdasiGame(
             instance.transform.rotate(Vector3.Y, iyaw)
             if (isGltf) {
                 instance.transform.scale(1.08f, 1.08f, 1.08f)
-            }
-
-            playerShadowModel?.let { sModel ->
-                val sh = playerShadowInstances.getOrPut(uid) { ModelInstance(sModel) }
-                sh.transform.setToTranslation(ix, 0.05f, iz)
             }
 
             if ((meta.calmMask and 0b001) != 0) {
@@ -2203,7 +2165,6 @@ class KesifAdasiGame(
             val b = (hex and 0xFF) / 255f
             mat.set(ColorAttribute.createDiffuse(r, g, b, 1f))
         }
-        previewShadowInstance?.transform?.setToTranslation(heroX, baseY + 0.02f, 0f)
 
         heroInst.transform.apply {
             idt()
@@ -2222,7 +2183,6 @@ class KesifAdasiGame(
         batch.begin(previewCamera)
         previewPedestalInstance?.let { batch.render(it, previewEnvironment) }
         previewRingInstance?.let { batch.render(it, previewEnvironment) }
-        previewShadowInstance?.let { batch.render(it, previewEnvironment) }
         batch.render(heroInst, previewEnvironment)
         batch.end()
     }
@@ -2270,6 +2230,7 @@ class KesifAdasiGame(
         staticCache = null
         disposableModels.forEach { runCatching { it.dispose() } }
         disposableModels.clear()
+        if (::sunLight.isInitialized) sunLight.dispose()
         if (::textures.isInitialized) textures.dispose()
         if (::sceneManager.isInitialized) sceneManager.dispose()
         diffuseIbl?.dispose()
