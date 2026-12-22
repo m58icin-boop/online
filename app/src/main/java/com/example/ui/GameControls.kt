@@ -484,7 +484,7 @@ fun CelebrationOverlay(
     onBackToMenu: () -> Unit,
     isHost: Boolean,
     lastLoot: com.example.network.LootSummary? = null,
-    nextWave: Int = 2
+    nextSectionId: Int? = null
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -559,7 +559,11 @@ fun CelebrationOverlay(
                     ) {
                         Text(
                             text = if (lastLoot != null) {
-                                "⚔️ Sonraki Canavar (Lv.$nextWave)"
+                                if (nextSectionId != null) {
+                                    "🗺️ Sonraki Bölüm (${nextSectionId + 1}/4)"
+                                } else {
+                                    "🏁 Macera Tamamlandı"
+                                }
                             } else {
                                 stringResource(id = R.string.btn_play_again)
                             },

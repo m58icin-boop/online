@@ -431,6 +431,50 @@ internal fun validateStartGameRequest(uid: String?, snapshot: RoomSnapshot) {
     require(snapshot.players.containsKey(uid)) { "Oda sahibi artık bu odada değil." }
 }
 
+internal fun validateJoinRoomRequest(
+    uid: String,
+    snapshotExists: Boolean,
+    meta: RoomMeta,
+    playerCount: Int,
+    alreadyInRoom: Boolean,
+    now: Long = System.currentTimeMillis()
+) {
+    require(snapshotExists) { "Bu oda kapanmış olabilir. Listeyi yenileyin." }
+    if (alreadyInRoom) return
+    require(meta.expiresAt <= 0L || now <= meta.expiresAt) { "Bu oda artık aktif değil." }
+    require(playerCount < 4) { "Bu oda dolu (en fazla 4 oyuncu)." }
+    require(meta.status != RoomStatus.COMPLETED) { "Bu odadaki macera tamamlanmış." }
+}
+
+internal fun advanceToNextSection(meta: RoomMeta): RoomMeta? {
+    val currentMapId = meta.mapId.coerceIn(0, RoomMeta.MAX_MAP_ID)
+    if (currentMapId >= RoomMeta.MAX_MAP_ID) return null
+
+    return meta.copy(
+        mapId = currentMapId + 1,
+        status = RoomStatus.PLAYING,
+        crystalMask = 0,
+        bridgeMask = 0,
+        gateOpen = false,
+        calmMask = 0,
+        plateA = false,
+        plateB = false,
+        plateLockUntil = 0L,
+        activeHintId = 1,
+        bossHp = 0,
+        bossMaxHp = 0,
+        bossWave = 0,
+        bossX = 0f,
+        bossZ = -4.5f,
+        bossAttackId = -1,
+        bossAttackTs = 0L,
+        bossAttackX = 0f,
+        bossAttackZ = -4.5f,
+        bossAttackRadius = 0f,
+        bossAttackDamage = 0
+    )
+}
+
 data class OpenRoomInfo(
     val roomId: String,
     val roomName: String,

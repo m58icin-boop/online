@@ -66,6 +66,50 @@ class HeroProgressionTest {
     }
 
     @Test
+    fun joinRoomPreconditionsRejectClosedFullExpiredAndCompletedRooms() {
+        val active = RoomMeta(status = RoomStatus.LOBBY, expiresAt = 20_000L)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            validateJoinRoomRequest("u1", false, active, 0, false, 1_000L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateJoinRoomRequest("u1", true, active, 4, false, 1_000L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateJoinRoomRequest("u1", true, active.copy(expiresAt = 999L), 1, false, 1_000L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateJoinRoomRequest("u1", true, active.copy(status = RoomStatus.COMPLETED), 1, false, 1_000L)
+        }
+        validateJoinRoomRequest("u1", true, active, 1, true, 1_000L)
+    }
+
+    @Test
+    fun defeatedBossAdvancesExactlyOncePerSection() {
+        val sectionOne = RoomMeta(
+            mapId = 0,
+            crystalMask = 0b1111,
+            bossWave = 1,
+            bossHp = 0,
+            bossMaxHp = 380
+        )
+
+        val sectionTwo = advanceToNextSection(sectionOne)
+
+        assertEquals(1, sectionTwo?.mapId)
+        assertEquals(0, sectionTwo?.crystalMask)
+        assertEquals(0, sectionTwo?.bossWave)
+        assertEquals(0, sectionTwo?.bossHp)
+        assertEquals(RoomStatus.PLAYING, sectionTwo?.status)
+    }
+
+    @Test
+    fun finalSectionHasNoNextSection() {
+        val finalSection = RoomMeta(mapId = RoomMeta.MAX_MAP_ID, bossWave = 1, bossHp = 0)
+        assertEquals(null, advanceToNextSection(finalSection))
+    }
+
+    @Test
     fun experienceCarriesAcrossLevelsAndRaisesCombatStats() {
         val style = AvatarStyle.byId(0)
         val start = HeroGear()

@@ -118,6 +118,16 @@ class KesifAdasiGame(
             lastBossAttackTs = 0L
             bossWarningTimer = 0f
             bossAnimName = "Idle"
+            bossInstance = null
+            bossIsGltf = false
+            bossAnimController = null
+            bossShadowInstance = null
+            bossModelPath = null
+            bossRenderX = 0f
+            bossRenderZ = -4.5f
+            bossRenderYaw = 0f
+            bossAttackAnimTimer = 0f
+            elapsed = 0f
             lastActionProcessedTs.clear()
             lastSyncedMeta = RoomMeta()
             inputState.setJoystick(0f, 0f)
@@ -788,33 +798,51 @@ class KesifAdasiGame(
         val isHost = meta.hostUid.isEmpty() || meta.hostUid == selfUid
         val selfRemote = snapshot?.players?.get(selfUid)
 
-        // Allow host to spawn next stronger Raid Boss wave right from Victory Loot overlay
+        // Her bölümün tek bossunu yenildikten sonra oda sahibinin sonraki bölümünü açmasına izin ver.
         if (inputState.consumeNextBossWave() && isHost) {
-            val nextWave = (meta.bossWave.coerceAtLeast(1)) + 1
-            val nextHp = bossHpForWave(nextWave)
-            val bossArena = IslandWorldData.bossArena
-            val respawned = meta.copy(
-                status = RoomStatus.PLAYING,
-                bossWave = nextWave,
-                bossMaxHp = nextHp,
-                bossHp = nextHp,
-                bossX = bossArena.centerX,
-                bossZ = bossArena.centerZ,
-                bossAttackId = -1,
-                bossAttackTs = 0L,
-                bossAttackDamage = 0,
-                updatedAt = nowMs
-            )
-            localHeroHp = heroMaxHp
+            val nextSection = advanceToNextSection(meta)?.copy(updatedAt = nowMs)
+            if (nextSection == null) {
+                val completed = meta.copy(
+                    status = RoomStatus.COMPLETED,
+                    updatedAt = nowMs
+                )
+                lastSyncedMeta = completed
+                lastHostSyncMs = nowMs
+                networkScope.launch { repository.updateHostMeta(roomCode, completed) }
+                showCombatToast("Macera tamamlandı!", 2.0f)
+                return
+            }
+
+            inputState.selectedMapId = nextSection.mapId
+            rebuildWorldForSelectedMap(nextSection.mapId)
+            localPos = vec3(0f, 0f, 2.2f)
+            localYaw = 0f
+            localMoving = false
+            prevBridgeMask = 0
+            prevCalmMask = 0
+            prevCrystalMask = 0
+            prevGateOpen = false
+            prevBossWave = 0
+            lastLootedWave = 0
             lastLootSummary = null
+            optimisticBridgeMask = 0
+            optimisticCalmMask = 0
+            optimisticCrystalMask = 0
             optimisticBossHpFloor = Int.MAX_VALUE
-            lastSyncedMeta = respawned
+            optimisticUntilMs = 0L
+            localHeroHp = heroMaxHp
+            bossInstance = null
+            bossAnimController = null
+            bossShadowInstance = null
+            bossModelPath = null
+            lastSyncedMeta = nextSection
             lastHostSyncMs = nowMs
-            networkScope.launch { repository.updateHostMeta(roomCode, respawned) }
-            effects3D.spawnBurst(bossArena.centerX, 2.2f, bossArena.centerZ, 0xFFEF4444, count = 42, speed = 8.4f)
+            networkScope.launch { repository.updateHostMeta(roomCode, nextSection) }
+            val bossArena = IslandWorldData.bossArena
+            effects3D.spawnBurst(bossArena.centerX, 2.2f, bossArena.centerZ, 0xFFFFCA3A, count = 42, speed = 8.4f)
             triggerCameraShake(0.45f, 0.5f)
             showCombatToast(
-                "${BossVisual.forWave(nextWave, IslandWorldData.activeMap.id).titleTr} Lv.$nextWave geldi!",
+                "Yeni bölüm: ${IslandWorldData.activeMap.nameTr}",
                 2.0f
             )
         }

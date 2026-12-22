@@ -103,7 +103,15 @@ class FirebaseRoomService(
         val playerRef = rootRef.child("players").child(uid)
         runCatching { playerRef.onDisconnect().removeValue() }
         runCatching { rootRef.child("actions").child(uid).onDisconnect().removeValue() }
-        playerRef.setValue(playerToMap(initialPlayer)).await()
+        try {
+            playerRef.setValue(playerToMap(initialPlayer)).await()
+        } catch (t: Throwable) {
+            runCatching { rootRef.removeValue().await() }
+            runCatching { playerRef.onDisconnect().cancel().await() }
+            runCatching { rootRef.child("actions").child(uid).onDisconnect().cancel().await() }
+            DebugLogBuffer.log("RTDB", "oda oluşturma geri alındı: ${t.message}")
+            throw t
+        }
 
         cachedSelfState = initialPlayer
         lastSentState = initialPlayer
@@ -125,16 +133,7 @@ class FirebaseRoomService(
         val meta = parseMeta(snapshot.child("meta"))
         val existingPlayers = snapshot.child("players").childrenCount.toInt()
         val alreadyIn = snapshot.child("players").child(uid).exists()
-
-        if (!alreadyIn && meta.expiresAt > 0L && System.currentTimeMillis() > meta.expiresAt) {
-            error("Bu oda artık aktif değil.")
-        }
-        if (!alreadyIn && existingPlayers >= 4) {
-            error("Bu oda dolu (en fazla 4 oyuncu).")
-        }
-        if (!alreadyIn && meta.status == RoomStatus.COMPLETED) {
-            error("Bu odadaki macera tamamlanmış.")
-        }
+        validateJoinRoomRequest(uid, snapshot.exists(), meta, existingPlayers, alreadyIn)
 
         val now = System.currentTimeMillis()
         val spawnOffset = existingPlayers * 1.4f - 1.5f
@@ -246,8 +245,14 @@ class FirebaseRoomService(
                 val actions = mutableMapOf<String, PlayerAction>()
                 snapshot.child("actions").children.forEach { child ->
                     val uid = child.key ?: return@forEach
-                    val kind = ActionKind.fromWire(child.child("kind").getValue(String::class.java))
-                        ?: return@forEach
+                    val wireKind = child.child("kind").getValue(String::class.java)
+                    val kind = ActionKind.fromWire(wireKind)
+                    if (kind == null) {
+                        val message = "Bilinmeyen aksiyon türü: ${wireKind ?: "<boş>"}"
+                        Log.w("KesifRTDB", message)
+                        DebugLogBuffer.log("RTDB", message)
+                        return@forEach
+                    }
                     val target = (child.child("target").getValue(Long::class.java) ?: 0L).toInt()
                     val ts = child.child("ts").getValue(Long::class.java) ?: 0L
                     actions[uid] = PlayerAction(uid = uid, kind = kind, target = target, ts = ts)
@@ -427,6 +432,8 @@ class FirebaseRoomService(
             rootRef.child("actions").child(uid).removeValue().await()
             rootRef.child("players").child(uid).removeValue().await()
         }
+        runCatching { rootRef.child("actions").child(uid).onDisconnect().cancel().await() }
+        runCatching { rootRef.child("players").child(uid).onDisconnect().cancel().await() }
         cachedSelfState = null
         lastSentState = null
     }

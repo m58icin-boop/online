@@ -57,6 +57,7 @@ import com.example.R
 import com.example.network.ActionKind
 import com.example.network.PresetEmote
 import com.example.network.Role
+import com.example.network.RoomMeta
 import com.example.network.VoiceChatUiState
 import com.example.ui.theme.CloudCream
 import com.example.ui.theme.CoralBerry
@@ -712,7 +713,9 @@ fun GameHudOverlay(
                 onBackToMenu = onCompleteAndExit,
                 isHost = isHost,
                 lastLoot = hud.lastLoot,
-                nextWave = hud.bossWave.coerceAtLeast(1) + 1
+                nextSectionId = state.roomSnapshot?.meta?.mapId
+                    ?.takeIf { it < RoomMeta.MAX_MAP_ID }
+                    ?.plus(1)
             )
         }
     }
