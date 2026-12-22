@@ -174,6 +174,14 @@ class KesifAdasiGame(
         val phase: Float
     )
 
+    private class InterpolatedPlayer(
+        var target: PlayerNetState,
+        var x: Float,
+        var y: Float,
+        var z: Float,
+        var yaw: Float
+    )
+
     private val sailboatInstances = mutableListOf<SailboatAnim>()
     private val seagullInstances = mutableListOf<SeagullAnim>()
     private val builtBridgeInstances = mutableMapOf<Int, ModelInstance>()
@@ -195,7 +203,7 @@ class KesifAdasiGame(
     private val playerIsGltf = mutableMapOf<String, Boolean>()
     private val playerAnimControllers = mutableMapOf<String, AnimationController?>()
     private val playerAnimNames = mutableMapOf<String, String>()
-    private val interpolatedPlayers = mutableMapOf<String, PlayerNetState>()
+    private val interpolatedPlayers = mutableMapOf<String, InterpolatedPlayer>()
     private val playersRenderScratch = mutableMapOf<String, PlayerNetState>()
     private val companionInstances = mutableMapOf<String, ModelInstance>()
 
@@ -1756,7 +1764,14 @@ class KesifAdasiGame(
         }
 
         playersMap.forEach { (uid, target) ->
-            val current = interpolatedPlayers[uid] ?: target
+            val current = interpolatedPlayers[uid] ?: InterpolatedPlayer(
+                target = target,
+                x = target.x,
+                y = target.y,
+                z = target.z,
+                yaw = target.yaw
+            )
+            current.target = target
             val alpha = if (uid == selfUid) 1f else (dt * 10f).coerceIn(0f, 1f)
             val ix = current.x + (target.x - current.x) * alpha
             val iz = current.z + (target.z - current.z) * alpha
@@ -1794,8 +1809,11 @@ class KesifAdasiGame(
                 sin(elapsed * 2.4f) * 0.03f
             }
 
-            val updated = target.copy(x = ix, y = bob, z = iz, yaw = iyaw)
-            interpolatedPlayers[uid] = updated
+            current.x = ix
+            current.y = bob
+            current.z = iz
+            current.yaw = iyaw
+            interpolatedPlayers[uid] = current
 
             // Map game actions onto each rig's own animation clip names.
             playerAnimControllers[uid]?.let { ctrl ->
@@ -1980,15 +1998,16 @@ class KesifAdasiGame(
             val nx = projectedPos.x / w
             val ny = 1f - (projectedPos.y / h)
             if (nx !in -0.1f..1.1f || ny !in -0.1f..1.1f) return@mapNotNull null
-            val recentEmote = if (now - p.emoteTs < 4500L) PresetEmote.byId(p.emoteId) else null
+            val target = p.target
+            val recentEmote = if (now - target.emoteTs < 4500L) PresetEmote.byId(target.emoteId) else null
             FloatingBubble(
-                uid = p.uid,
-                name = p.name,
-                roleEmoji = p.currentRole.emoji,
+                uid = target.uid,
+                name = target.name,
+                roleEmoji = target.currentRole.emoji,
                 emote = recentEmote,
                 screenX = nx,
                 screenY = ny,
-                isSelf = p.uid == selfUid
+                isSelf = target.uid == selfUid
             )
         }
     }
@@ -2025,7 +2044,7 @@ class KesifAdasiGame(
     }
 
     private fun renderMenuHeroPreview(dt: Float) {
-        val targetAvatarId = inputState.previewAvatarId.coerceIn(0, AvatarStyle.ALL.lastIndex)
+        val targetAvatarId = AvatarStyle.normalizeId(inputState.previewAvatarId)
         val style = AvatarStyle.byId(targetAvatarId)
         val actionRequested = inputState.consumePreviewAction()
 

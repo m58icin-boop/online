@@ -112,6 +112,8 @@ jobs:
           manifest_files = []
           for path in files:
               relative = path.relative_to(assets).as_posix()
+              if relative.split("/", 1)[0] not in {"audio", "models"}:
+                  continue
               data = path.read_bytes()
               manifest_files.append({
                   "path": relative,

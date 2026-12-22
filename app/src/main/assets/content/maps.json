@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "maps": [
+    {
+      "id": 0,
+      "nameTr": "Zümrüt Ada",
+      "descriptionTr": "Uçsuz yeşil kıyılar ve eski orman yolları",
+      "accentHex": "FF3B8F69",
+      "scaleX": 3.2,
+      "scaleZ": 3.2,
+      "tintHex": "FF879781",
+      "tintAmount": 0.26,
+      "campaignTitleTr": "Kayıp Baharın Işığı"
+    },
+    {
+      "id": 1,
+      "nameTr": "Buzul Sırtı",
+      "descriptionTr": "Uzak buz rafları ve fırtınalı geçitler",
+      "accentHex": "FF7898B8",
+      "scaleX": 3.5,
+      "scaleZ": 3.7,
+      "tintHex": "FF8199AE",
+      "tintAmount": 0.25,
+      "campaignTitleTr": "Buzulun Son Işığı"
+    },
+    {
+      "id": 2,
+      "nameTr": "Kızıl Krater",
+      "descriptionTr": "Geniş lav düzlükleri ve parçalanmış kaldera",
+      "accentHex": "FFC65B41",
+      "scaleX": 3.8,
+      "scaleZ": 3.6,
+      "tintHex": "FF795B50",
+      "tintAmount": 0.3,
+      "campaignTitleTr": "Kalderanın Kalbi"
+    },
+    {
+      "id": 3,
+      "nameTr": "Sisli Karaçamlar",
+      "descriptionTr": "Sonbahar ormanları ve yosunlu kadim geçitler",
+      "accentHex": "FF69795F",
+      "scaleX": 3.9,
+      "scaleZ": 4.0,
+      "tintHex": "FF4F6854",
+      "tintAmount": 0.32,
+      "campaignTitleTr": "Karaçamların Fısıltısı"
+    }
+  ]
+}

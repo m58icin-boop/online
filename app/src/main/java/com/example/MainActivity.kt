@@ -72,6 +72,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
+import com.example.content.GameContentCatalog
 import com.example.game.KesifAdasiGame
 import com.example.network.parseRoomInviteCode
 import com.example.ui.AppScreen
@@ -121,6 +122,7 @@ class MainActivity :
         savedStateController.performRestore(savedInstanceState)
         super.onCreate(savedInstanceState)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        GameContentCatalog.initialize(applicationContext)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         viewModel = ViewModelProvider(

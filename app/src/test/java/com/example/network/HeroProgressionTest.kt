@@ -1,6 +1,7 @@
 package com.example.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,54 @@ class HeroProgressionTest {
         assertTrue(modelPaths.all { it.startsWith("models/") })
         assertEquals("models/enemies/q-toonshooter-b-demon.glb", AvatarStyle.byId(5).modelFile)
         assertEquals("models/enemies/q-toonshooter-b-yeti.glb", AvatarStyle.byId(6).modelFile)
+    }
+
+    @Test
+    fun avatarIdsNormalizeToTheAvailableRoster() {
+        assertEquals(0, AvatarStyle.normalizeId(-1))
+        assertEquals(AvatarStyle.ALL.lastIndex, AvatarStyle.normalizeId(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun nicknameLimitDoesNotSplitUnicodeCharacters() {
+        val supplementaryLetter = "\uD801\uDC00"
+
+        assertEquals(
+            "a" + supplementaryLetter.repeat(13),
+            RoleDistributor.sanitizeNickname("a" + supplementaryLetter.repeat(14))
+        )
+    }
+
+    @Test
+    fun networkProgressAndCoordinatesStayWithinValidRanges() {
+        assertEquals(0b1010, normalizeProgressMask(0b1_1010))
+        assertEquals(0f, sanitizeWorldCoordinate(Float.NaN))
+        assertEquals(0f, sanitizeWorldCoordinate(Float.POSITIVE_INFINITY))
+        assertEquals(250f, sanitizeWorldCoordinate(500f))
+        assertEquals(-250f, sanitizeWorldCoordinate(-500f))
+    }
+
+    @Test
+    fun gameStartRequiresHostInAnActiveLobbyWithAValidParty() {
+        val host = PlayerNetState(uid = "host")
+        val snapshot = RoomSnapshot(
+            meta = RoomMeta(hostUid = "host", status = RoomStatus.LOBBY, mapId = 3),
+            players = mapOf("host" to host)
+        )
+
+        validateStartGameRequest("host", snapshot)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateStartGameRequest("guest", snapshot)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateStartGameRequest("host", snapshot.copy(meta = snapshot.meta.copy(status = RoomStatus.PLAYING)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateStartGameRequest("host", snapshot.copy(meta = snapshot.meta.copy(mapId = 4)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateStartGameRequest("host", snapshot.copy(players = emptyMap()))
+        }
     }
 
     @Test
@@ -36,6 +85,14 @@ class HeroProgressionTest {
     @Test
     fun experienceAndLevelAreCappedAtNinetyNine() {
         val capped = HeroGear(heroLevel = 98, heroXp = 9_900).gainExperience(1_000)
+
+        assertEquals(99, capped.heroLevel)
+        assertEquals(0, capped.heroXp)
+    }
+
+    @Test
+    fun veryLargeExperienceAmountsDoNotOverflow() {
+        val capped = HeroGear().gainExperience(Int.MAX_VALUE)
 
         assertEquals(99, capped.heroLevel)
         assertEquals(0, capped.heroXp)

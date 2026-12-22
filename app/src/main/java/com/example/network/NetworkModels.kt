@@ -102,7 +102,8 @@ data class AvatarStyle(
     val hatColor: Color get() = Color(hatColorHex)
 
     companion object {
-        val ALL = listOf(
+        @Volatile
+        private var allStyles = listOf(
             AvatarStyle(
                 id = 0,
                 labelTr = "Savaşçı",
@@ -252,8 +253,17 @@ data class AvatarStyle(
             )
         )
 
+        val ALL: List<AvatarStyle> get() = allStyles
+
+        internal fun install(styles: List<AvatarStyle>) {
+            require(styles.isNotEmpty()) { "En az bir kahraman tanımı gerekli." }
+            allStyles = styles.toList()
+        }
+
         fun byId(id: Int): AvatarStyle =
             ALL.firstOrNull { it.id == id } ?: ALL[((id % ALL.size) + ALL.size) % ALL.size]
+
+        fun normalizeId(id: Int): Int = id.coerceIn(0, ALL.lastIndex)
     }
 }
 
@@ -269,13 +279,13 @@ data class HeroGear(
 
     fun gainExperience(amount: Int): HeroGear {
         var level = heroLevel.coerceIn(1, 99)
-        var xp = heroXp.coerceAtLeast(0) + amount.coerceAtLeast(0)
-        while (level < 99 && xp >= level * 100) {
-            xp -= level * 100
+        var xp = heroXp.coerceAtLeast(0).toLong() + amount.coerceAtLeast(0).toLong()
+        while (level < 99 && xp >= level * 100L) {
+            xp -= level * 100L
             level += 1
         }
-        if (level == 99) xp = 0
-        return copy(heroLevel = level, heroXp = xp)
+        if (level == 99) xp = 0L
+        return copy(heroLevel = level, heroXp = xp.toInt())
     }
 
     fun totalAttack(style: AvatarStyle): Int =
@@ -373,6 +383,11 @@ data class RoomMeta(
     val isBossDefeated: Boolean get() = isAllCrystalsLit && bossWave > 0 && bossHp <= 0
 }
 
+internal fun normalizeProgressMask(mask: Int): Int = mask and 0b1111
+
+internal fun sanitizeWorldCoordinate(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(-250f, 250f) else 0f
+
 data class PlayerNetState(
     val uid: String = "",
     val name: String = "Kaşif",
@@ -405,6 +420,16 @@ data class RoomSnapshot(
     val players: Map<String, PlayerNetState> = emptyMap(),
     val actions: Map<String, PlayerAction> = emptyMap()
 )
+
+internal fun validateStartGameRequest(uid: String?, snapshot: RoomSnapshot) {
+    require(!uid.isNullOrBlank()) { "Oturum açık değil." }
+    require(snapshot.meta.hostUid == uid) { "Oyunu sadece oda sahibi başlatabilir." }
+    require(snapshot.meta.status == RoomStatus.LOBBY) { "Bu oda artık lobi durumunda değil." }
+    require(snapshot.meta.mapId in 0..RoomMeta.MAX_MAP_ID) { "Geçersiz harita seçimi." }
+    require(snapshot.players.isNotEmpty()) { "Odada oyuncu yok." }
+    require(snapshot.players.size <= 4) { "Oda oyuncu sınırını aşıyor." }
+    require(snapshot.players.containsKey(uid)) { "Oda sahibi artık bu odada değil." }
+}
 
 data class OpenRoomInfo(
     val roomId: String,
@@ -447,7 +472,7 @@ object RoleDistributor {
         val cleaned = raw
             .replace(Regex("[^\\p{L}\\p{N} _-]"), "")
             .trim()
-            .take(14)
-        return cleaned.ifEmpty { "Kaşif" }
+        val codePoints = cleaned.codePoints().limit(14).toArray()
+        return String(codePoints, 0, codePoints.size).ifEmpty { "Kaşif" }
     }
 }

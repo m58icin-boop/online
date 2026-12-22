@@ -13,7 +13,7 @@
           ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.child('hostUid').val() === auth.uid))",
           ".validate": "newData.hasChildren(['code', 'hostUid', 'status', 'playerCount', 'crystalMask', 'bridgeMask', 'gateOpen', 'calmMask', 'updatedAt'])",
           "mapId": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
           },
           "code": {
             ".validate": "newData.isString() && newData.val() === $roomCode && newData.val().matches(/^[0-9]{3}$/)"
@@ -106,7 +106,7 @@
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 14"
             },
             "avatar": {
-              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6"
             },
             "x": {
               ".validate": "newData.isNumber() && newData.val() >= -250 && newData.val() <= 250"

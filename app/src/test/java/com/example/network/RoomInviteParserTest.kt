@@ -24,4 +24,12 @@ class RoomInviteParserTest {
         assertNull(parseRoomInviteCode("https://join?code=123"))
         assertNull(parseRoomInviteCode("kesifadasi://rooms?code=123"))
     }
+
+    @Test
+    fun normalizesRoomCodesOnlyWhenTheyMatchTheRoomFormat() {
+        assertEquals("042", normalizeRoomCode(" 042 "))
+        assertNull(normalizeRoomCode(null))
+        assertNull(normalizeRoomCode("42"))
+        assertNull(normalizeRoomCode("12/3"))
+    }
 }

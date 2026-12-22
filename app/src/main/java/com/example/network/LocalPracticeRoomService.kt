@@ -37,10 +37,11 @@ class LocalPracticeRoomService(
     override suspend fun createRoom(nickname: String, avatarId: Int): Result<String> = runCatching {
         val code = RoleDistributor.generateRoomCode()
         val now = System.currentTimeMillis()
+        val safeAvatarId = AvatarStyle.normalizeId(avatarId)
         val host = PlayerNetState(
             uid = LOCAL_UID,
             name = RoleDistributor.sanitizeNickname(nickname),
-            avatar = avatarId.coerceIn(0, 7),
+            avatar = safeAvatarId,
             x = -1.8f,
             y = 0f,
             z = 2.2f,
@@ -53,7 +54,7 @@ class LocalPracticeRoomService(
         val buddy1 = PlayerNetState(
             uid = BOT_UID_1,
             name = "Maviş",
-            avatar = (avatarId + 2) % 8,
+            avatar = (safeAvatarId + 2) % AvatarStyle.ALL.size,
             x = 2.2f,
             y = 0f,
             z = 2.6f,

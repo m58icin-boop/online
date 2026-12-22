@@ -86,7 +86,7 @@ class AppViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(
         AppUiState(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
-            avatarId = prefs.getInt("avatarId", 0).coerceIn(0, AvatarStyle.ALL.lastIndex),
+            avatarId = AvatarStyle.normalizeId(prefs.getInt("avatarId", 0)),
             audioEnabled = prefs.getBoolean("audioEnabled", true),
             heroGear = initialGear,
             isCloudBackend = repository.isCloudBackend,
@@ -190,13 +190,14 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun updateNickname(raw: String) {
-        val trimmed = raw.take(14)
+        val codePoints = raw.codePoints().limit(14).toArray()
+        val trimmed = String(codePoints, 0, codePoints.size)
         _uiState.update { it.copy(nickname = trimmed, errorMessage = null) }
         prefs.edit().putString("nickname", RoleDistributor.sanitizeNickname(trimmed)).apply()
     }
 
     fun selectAvatar(id: Int) {
-        val safe = id.coerceIn(0, AvatarStyle.ALL.lastIndex)
+        val safe = AvatarStyle.normalizeId(id)
         gameInput.previewAvatarId = safe
         gameInput.triggerPreviewAction()
         _uiState.update { it.copy(avatarId = safe) }

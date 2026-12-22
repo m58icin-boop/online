@@ -206,9 +206,9 @@ class KenneyAssetLoader(
             val asset = GLBLoader().load(handle)
             loadedSceneAssets.add(asset)
             asset.scene?.model
-        } catch (t: Throwable) {
-            Gdx.app.log("KenneyLoader", "Using procedural fallback for $internalPath (${t.message})")
-            DebugLogBuffer.log("GFX", "GLB yükleme hatası ($internalPath): ${t.message}")
+        } catch (error: Exception) {
+            Gdx.app.log("KenneyLoader", "Using procedural fallback for $internalPath (${error.message})")
+            DebugLogBuffer.log("GFX", "GLB yükleme hatası ($internalPath): ${error.message}")
             null
         }
     }

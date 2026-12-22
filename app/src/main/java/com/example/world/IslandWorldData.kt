@@ -137,7 +137,8 @@ object IslandWorldData {
         val campaignTitleTr: String
     )
 
-    val maps = listOf(
+    @Volatile
+    private var mapOptions = listOf(
         MapOption(
             0, "Zümrüt Ada", "Uçsuz yeşil kıyılar ve eski orman yolları",
             0xFF3B8F69, 3.2f, 3.2f, 0xFF879781, 0.26f, "Kayıp Baharın Işığı"
@@ -155,6 +156,8 @@ object IslandWorldData {
             0xFF69795F, 3.9f, 4.0f, 0xFF4F6854, 0.32f, "Karaçamların Fısıltısı"
         )
     )
+
+    val maps: List<MapOption> get() = mapOptions
 
     @Volatile
     private var activeMapValue = maps.first()
@@ -471,6 +474,19 @@ object IslandWorldData {
     val seaStacks: List<PropPlacement> get() = activeGeometry.seaStacks
 
     fun mapOption(id: Int): MapOption = maps.firstOrNull { it.id == id } ?: maps.first()
+
+    @Synchronized
+    internal fun installMaps(options: List<MapOption>) {
+        require(options.isNotEmpty()) { "En az bir harita tanımı gerekli." }
+        val ordered = options.sortedBy { it.id }
+        require(ordered.map { it.id } == ordered.indices.toList()) {
+            "Harita kimlikleri sıfırdan başlayan kesintisiz bir sıra olmalı."
+        }
+        mapOptions = ordered
+        val selected = ordered.firstOrNull { it.id == activeMapValue.id } ?: ordered.first()
+        activeMapValue = selected
+        activeGeometry = buildGeometry(selected)
+    }
 
     fun selectMap(id: Int) {
         val selected = mapOption(id)

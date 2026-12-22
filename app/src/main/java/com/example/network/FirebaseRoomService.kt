@@ -83,7 +83,7 @@ class FirebaseRoomService(
         val initialPlayer = PlayerNetState(
             uid = uid,
             name = safeName,
-            avatar = avatarId.coerceIn(0, 7),
+            avatar = AvatarStyle.normalizeId(avatarId),
             x = 0f,
             y = 0f,
             z = 2f,
@@ -116,8 +116,7 @@ class FirebaseRoomService(
         nickname: String,
         avatarId: Int
     ): Result<String> = runCatching {
-        val code = roomCode.trim()
-        require(code.isNotEmpty()) { "Geçersiz oda." }
+        val code = normalizeRoomCode(roomCode) ?: error("Geçersiz oda kodu.")
 
         val uid = ensureSignedIn().getOrThrow()
         val snapshot = roomRef(code).get().await()
@@ -143,7 +142,7 @@ class FirebaseRoomService(
         val selfPlayer = PlayerNetState(
             uid = uid,
             name = safeName,
-            avatar = avatarId.coerceIn(0, 7),
+            avatar = AvatarStyle.normalizeId(avatarId),
             x = spawnOffset,
             y = 0f,
             z = 2.5f,
@@ -278,11 +277,8 @@ class FirebaseRoomService(
     override suspend fun startGame(roomCode: String, currentSnapshot: RoomSnapshot): Result<Unit> =
         runCatching {
             val uid = currentUid ?: error("Oturum açık değil.")
-            if (currentSnapshot.meta.hostUid != uid) error("Oyunu sadece oda sahibi başlatabilir.")
+            validateStartGameRequest(uid, currentSnapshot)
             val orderedUids = currentSnapshot.players.keys.sorted()
-            if (orderedUids.isEmpty()) {
-                error("Odada oyuncu yok.")
-            }
             val roleMasks = RoleDistributor.assignRoleMasks(orderedUids)
             val now = System.currentTimeMillis()
             val updatedMeta = currentSnapshot.meta.copy(
@@ -463,10 +459,10 @@ class FirebaseRoomService(
     private fun playerToMap(p: PlayerNetState): Map<String, Any> = mapOf(
         "uid" to p.uid,
         "name" to RoleDistributor.sanitizeNickname(p.name),
-        "avatar" to p.avatar.coerceIn(0, 7),
-        "x" to round2(p.x),
-        "y" to round2(p.y),
-        "z" to round2(p.z),
+        "avatar" to AvatarStyle.normalizeId(p.avatar),
+        "x" to round2(sanitizeWorldCoordinate(p.x)),
+        "y" to round2(sanitizeWorldCoordinate(p.y)),
+        "z" to round2(sanitizeWorldCoordinate(p.z)),
         "yaw" to round1(normalizeYaw(p.yaw)),
         "roleMask" to p.roleMask.coerceIn(0, 15),
         "activeRole" to p.activeRole.coerceIn(0, 3),
@@ -496,13 +492,15 @@ class FirebaseRoomService(
         "bossHp" to m.bossHp.coerceIn(0, 10000),
         "bossMaxHp" to m.bossMaxHp.coerceIn(0, 10000),
         "bossWave" to m.bossWave.coerceIn(0, 99),
-        "bossX" to round2(m.bossX.coerceIn(-250f, 250f)),
-        "bossZ" to round2(m.bossZ.coerceIn(-250f, 250f)),
+        "bossX" to round2(sanitizeWorldCoordinate(m.bossX)),
+        "bossZ" to round2(sanitizeWorldCoordinate(m.bossZ)),
         "bossAttackId" to m.bossAttackId.coerceIn(-1, 2),
         "bossAttackTs" to m.bossAttackTs,
-        "bossAttackX" to round2(m.bossAttackX.coerceIn(-250f, 250f)),
-        "bossAttackZ" to round2(m.bossAttackZ.coerceIn(-250f, 250f)),
-        "bossAttackRadius" to round2(m.bossAttackRadius.coerceIn(0f, 12f)),
+        "bossAttackX" to round2(sanitizeWorldCoordinate(m.bossAttackX)),
+        "bossAttackZ" to round2(sanitizeWorldCoordinate(m.bossAttackZ)),
+        "bossAttackRadius" to round2(
+            if (m.bossAttackRadius.isFinite()) m.bossAttackRadius.coerceIn(0f, 12f) else 0f
+        ),
         "bossAttackDamage" to m.bossAttackDamage.coerceIn(0, 500)
     )
 
@@ -513,10 +511,10 @@ class FirebaseRoomService(
         mapId = (snap.child("mapId").getValue(Long::class.java) ?: 0L).toInt()
             .coerceIn(0, RoomMeta.MAX_MAP_ID),
         playerCount = (snap.child("playerCount").getValue(Long::class.java) ?: 0L).toInt(),
-        crystalMask = (snap.child("crystalMask").getValue(Long::class.java) ?: 0L).toInt(),
-        bridgeMask = (snap.child("bridgeMask").getValue(Long::class.java) ?: 0L).toInt(),
+        crystalMask = normalizeProgressMask((snap.child("crystalMask").getValue(Long::class.java) ?: 0L).toInt()),
+        bridgeMask = normalizeProgressMask((snap.child("bridgeMask").getValue(Long::class.java) ?: 0L).toInt()),
         gateOpen = snap.child("gateOpen").getValue(Boolean::class.java) ?: false,
-        calmMask = (snap.child("calmMask").getValue(Long::class.java) ?: 0L).toInt(),
+        calmMask = normalizeProgressMask((snap.child("calmMask").getValue(Long::class.java) ?: 0L).toInt()),
         plateA = snap.child("plateA").getValue(Boolean::class.java) ?: false,
         plateB = snap.child("plateB").getValue(Boolean::class.java) ?: false,
         plateLockUntil = snap.child("plateLockUntil").getValue(Long::class.java) ?: 0L,
@@ -538,8 +536,8 @@ class FirebaseRoomService(
 
     private fun parsePlayer(snap: DataSnapshot): PlayerNetState = PlayerNetState(
         uid = snap.child("uid").getValue(String::class.java) ?: snap.key.orEmpty(),
-        name = snap.child("name").getValue(String::class.java) ?: "Kaşif",
-        avatar = (snap.child("avatar").getValue(Long::class.java) ?: 0L).toInt(),
+        name = RoleDistributor.sanitizeNickname(snap.child("name").getValue(String::class.java).orEmpty()),
+        avatar = AvatarStyle.normalizeId((snap.child("avatar").getValue(Long::class.java) ?: 0L).toInt()),
         x = readFloat(snap, "x"),
         y = readFloat(snap, "y"),
         z = readFloat(snap, "z"),
@@ -554,13 +552,14 @@ class FirebaseRoomService(
     )
 
     private fun readFloat(snap: DataSnapshot, key: String): Float =
-        when (val raw = snap.child(key).value) {
+        sanitizeWorldCoordinate(when (val raw = snap.child(key).value) {
             is Number -> raw.toFloat()
             is String -> raw.toFloatOrNull() ?: 0f
             else -> 0f
-        }
+        })
 
     private fun normalizeYaw(yaw: Float): Float {
+        if (!yaw.isFinite()) return 0f
         var result = yaw % 360f
         if (result > 180f) result -= 360f
         if (result < -180f) result += 360f

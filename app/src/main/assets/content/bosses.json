@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "roster": [
+    {
+      "titleTr": "Göktaşı İblisi",
+      "modelPath": "models/enemies/q-toonshooter-b-demon.glb"
+    },
+    {
+      "titleTr": "Ork Savaş Beyi",
+      "modelPath": "models/enemies/q-toonshooter-b-orc.glb"
+    },
+    {
+      "titleTr": "Buz Devi",
+      "modelPath": "models/enemies/q-toonshooter-b-yeti.glb"
+    },
+    {
+      "titleTr": "Gölge Ninja",
+      "modelPath": "models/enemies/q-toonshooter-b-ninja.glb"
+    },
+    {
+      "titleTr": "Yıldız Kâhini",
+      "modelPath": "models/enemies/q-toonshooter-b-alien.glb"
+    }
+  ],
+  "regionalTitles": {
+    "1": ["Buzul Muhafızı", "Ayaz Kâhini", "Donmuş Cellat", "Kristal Şifacı", "Kar Fırtınası"],
+    "2": ["Kül Savaşçısı", "Magma Kâhini", "Lav Celladı", "Alev Rahibi", "Kızıl Felaket"],
+    "3": ["Karaçam Avcısı", "Sisli Ork", "Yosun Devi", "Yitik Cellat", "Sonbahar Kâhini"]
+  }
+}
