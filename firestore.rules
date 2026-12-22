@@ -1,0 +1,54 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /playerProfiles/{uid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function isValidGear(gear) {
+        return gear is map
+          && gear.keys().hasOnly([
+            'weaponLv',
+            'armorLv',
+            'vitalityLv',
+            'heroLevel',
+            'heroXp'
+          ])
+          && gear.keys().hasAll([
+            'weaponLv',
+            'armorLv',
+            'vitalityLv',
+            'heroLevel',
+            'heroXp'
+          ])
+          && gear.weaponLv is int && gear.weaponLv >= 1 && gear.weaponLv <= 5000
+          && gear.armorLv is int && gear.armorLv >= 1 && gear.armorLv <= 5000
+          && gear.vitalityLv is int && gear.vitalityLv >= 1 && gear.vitalityLv <= 5000
+          && gear.heroLevel is int && gear.heroLevel >= 1 && gear.heroLevel <= 99
+          && gear.heroXp is int && gear.heroXp >= 0
+          && gear.heroXp < gear.heroLevel * 100;
+      }
+
+      function isValidProfile() {
+        let profile = request.resource.data;
+        return profile.keys().hasOnly(['nickname', 'avatarId', 'gear', 'updatedAt'])
+          && profile.keys().hasAll(['nickname', 'avatarId', 'gear', 'updatedAt'])
+          && profile.nickname is string
+          && profile.nickname.size() >= 1
+          && profile.nickname.size() <= 56
+          && profile.avatarId is int
+          && profile.avatarId >= 0
+          && profile.avatarId <= 6
+          && isValidGear(profile.gear)
+          && profile.updatedAt is timestamp;
+      }
+
+      allow get: if isOwner();
+      allow list: if false;
+      allow create, update: if isOwner() && isValidProfile();
+      allow delete: if false;
+    }
+  }
+}

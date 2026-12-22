@@ -12,7 +12,10 @@ import com.example.network.GameContentUpdateState
 import com.example.network.GitHubReleaseInfo
 import com.example.network.GitHubUpdateManager
 import com.example.network.AvatarStyle
+import com.example.network.CloudPlayerProfile
+import com.example.network.FirestorePlayerProfileRepository
 import com.example.network.HeroGear
+import com.example.network.InvalidCloudPlayerProfileException
 import com.example.network.LootSummary
 import com.example.network.OpenRoomInfo
 import com.example.network.OpenRoomsResult
@@ -25,6 +28,7 @@ import com.example.network.RoomSnapshot
 import com.example.network.RoomStatus
 import com.example.network.UpdateUiState
 import com.example.world.IslandWorldData
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,9 +73,14 @@ data class AppUiState(
 class AppViewModel @JvmOverloads constructor(
     application: Application
 ) : AndroidViewModel(application) {
+    private companion object {
+        const val PROFILE_SYNC_DEBOUNCE_MS = 700L
+    }
 
     private val prefs = application.getSharedPreferences("kesif_profile", Context.MODE_PRIVATE)
     val repository: RoomRepository = RoomProvider.createRepository(application)
+    private val profileRepository =
+        if (repository.isCloudBackend) FirestorePlayerProfileRepository() else null
     val voiceChat = com.example.network.VoiceChatManager(application)
     val updater = GitHubUpdateManager(application)
     val contentUpdater = GameContentUpdateManager(application)
@@ -104,6 +113,8 @@ class AppViewModel @JvmOverloads constructor(
     private var openRoomsJob: Job? = null
     private var observeJob: Job? = null
     private var pingJob: Job? = null
+    private var profileSyncJob: Job? = null
+    private var cloudProfileReady = false
 
     init {
         gameInput.heroGear = initialGear
@@ -111,9 +122,31 @@ class AppViewModel @JvmOverloads constructor(
         gameInput.audioEnabled = _uiState.value.audioEnabled
         gameInput.graphicsQuality = _uiState.value.graphicsQuality
         viewModelScope.launch {
-            repository.ensureSignedIn().onSuccess { uid ->
-                _uiState.update { it.copy(selfUid = uid) }
+            val uid = repository.ensureSignedIn().getOrElse { error ->
+                _uiState.update {
+                    it.copy(errorMessage = "Firebase oturumu açılamadı: ${error.message ?: error::class.java.simpleName}")
+                }
+                return@launch
             }
+            _uiState.update { it.copy(selfUid = uid) }
+
+            val profiles = profileRepository ?: return@launch
+            val profile = try {
+                profiles.load(uid)
+            } catch (error: FirebaseFirestoreException) {
+                _uiState.update {
+                    it.copy(errorMessage = "Firestore profili yüklenemedi: ${error.message ?: error::class.java.simpleName}")
+                }
+                return@launch
+            } catch (error: InvalidCloudPlayerProfileException) {
+                _uiState.update { it.copy(errorMessage = error.message) }
+                return@launch
+            }
+            if (profile != null) {
+                applyCloudProfile(profile)
+            }
+            cloudProfileReady = true
+            if (profile == null) scheduleCloudProfileSync()
         }
         viewModelScope.launch {
             try {
@@ -198,6 +231,7 @@ class AppViewModel @JvmOverloads constructor(
         val trimmed = String(codePoints, 0, codePoints.size)
         _uiState.update { it.copy(nickname = trimmed, errorMessage = null) }
         prefs.edit().putString("nickname", RoleDistributor.sanitizeNickname(trimmed)).apply()
+        scheduleCloudProfileSync()
     }
 
     fun selectAvatar(id: Int) {
@@ -206,6 +240,7 @@ class AppViewModel @JvmOverloads constructor(
         gameInput.triggerPreviewAction()
         _uiState.update { it.copy(avatarId = safe) }
         prefs.edit().putInt("avatarId", safe).apply()
+        scheduleCloudProfileSync()
     }
 
     fun triggerHeroPreviewAction() {
@@ -531,6 +566,54 @@ class AppViewModel @JvmOverloads constructor(
             .apply()
         gameInput.heroGear = gear
         _uiState.update { it.copy(heroGear = gear) }
+        scheduleCloudProfileSync()
+    }
+
+    private fun applyCloudProfile(profile: CloudPlayerProfile) {
+        val nickname = RoleDistributor.sanitizeNickname(profile.nickname)
+        val avatarId = AvatarStyle.normalizeId(profile.avatarId)
+        val gear = profile.gear
+        prefs.edit()
+            .putString("nickname", nickname)
+            .putInt("avatarId", avatarId)
+            .putInt("weaponLv", gear.weaponLv)
+            .putInt("armorLv", gear.armorLv)
+            .putInt("vitalityLv", gear.vitalityLv)
+            .putInt("heroLevel", gear.heroLevel)
+            .putInt("heroXp", gear.heroXp)
+            .apply()
+        gameInput.heroGear = gear
+        gameInput.previewAvatarId = avatarId
+        _uiState.update {
+            it.copy(nickname = nickname, avatarId = avatarId, heroGear = gear)
+        }
+    }
+
+    private fun scheduleCloudProfileSync() {
+        val profiles = profileRepository ?: return
+        if (!cloudProfileReady) return
+        val uid = _uiState.value.selfUid
+        if (uid.isBlank()) return
+
+        profileSyncJob?.cancel()
+        profileSyncJob = viewModelScope.launch {
+            delay(PROFILE_SYNC_DEBOUNCE_MS)
+            val state = _uiState.value
+            try {
+                profiles.save(
+                    uid,
+                    CloudPlayerProfile(
+                        nickname = state.nickname,
+                        avatarId = state.avatarId,
+                        gear = state.heroGear
+                    )
+                )
+            } catch (error: FirebaseFirestoreException) {
+                _uiState.update {
+                    it.copy(errorMessage = "Firestore profili kaydedilemedi: ${error.message ?: error::class.java.simpleName}")
+                }
+            }
+        }
     }
 
     fun spawnNextBossWave() {

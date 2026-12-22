@@ -15,7 +15,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.starvale.mmoqrz"
+    applicationId = "com.on"
     minSdk = 24
     targetSdk = 37
     versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 1
@@ -117,11 +117,11 @@ dependencies {
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
-  // implementation(libs.firebase.firestore)
 
-  // Firebase Spark (free plan): Realtime Database + Anonymous Authentication only
+  // Firebase: anonymous authentication, Firestore player profiles, and RTDB live sessions.
   implementation(libs.firebase.database)
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
 
   // libGDX + KTX + gdx-gltf (for CC0 Kenney .glb/.gltf models)
   implementation(libs.gdx.core)
