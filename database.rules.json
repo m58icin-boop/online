@@ -12,6 +12,9 @@
           ".read": "auth != null",
           ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.child('hostUid').val() === auth.uid))",
           ".validate": "newData.hasChildren(['code', 'hostUid', 'status', 'playerCount', 'crystalMask', 'bridgeMask', 'gateOpen', 'calmMask', 'updatedAt'])",
+          "mapId": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2"
+          },
           "code": {
             ".validate": "newData.isString() && newData.val() === $roomCode && newData.val().matches(/^[0-9]{3}$/)"
           },
@@ -68,6 +71,24 @@
           },
           "bossZ": {
             ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+          },
+          "bossAttackId": {
+            ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 2"
+          },
+          "bossAttackTs": {
+            ".validate": "newData.isNumber()"
+          },
+          "bossAttackX": {
+            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+          },
+          "bossAttackZ": {
+            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 20"
+          },
+          "bossAttackRadius": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12"
+          },
+          "bossAttackDamage": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500"
           },
           "$other": {
             ".validate": false
