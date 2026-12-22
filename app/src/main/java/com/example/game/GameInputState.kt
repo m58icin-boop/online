@@ -10,6 +10,20 @@ import com.example.world.InteractPrompt
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+enum class GraphicsQuality(
+    val shadowMapResolution: Int,
+    val msaaSamples: Int
+) {
+    LOW(512, 0),
+    MEDIUM(1024, 2),
+    HIGH(2048, 4);
+
+    companion object {
+        fun fromPreference(value: String?): GraphicsQuality =
+            entries.firstOrNull { it.name == value } ?: MEDIUM
+    }
+}
+
 /**
  * Thread-safe bridge between the Jetpack Compose touch HUD and the libGDX GL thread.
  */
@@ -21,6 +35,7 @@ class GameInputState {
     @Volatile var previewAvatarId: Int = 0
     @Volatile var showHeroPreview: Boolean = true
     @Volatile var audioEnabled: Boolean = true
+    @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM
     @Volatile var selectedMapId: Int = 0
     @Volatile var contentRootPath: String = ""
     @Volatile var contentReady: Boolean = false

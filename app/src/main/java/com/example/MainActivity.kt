@@ -131,6 +131,7 @@ class MainActivity :
         )[AppViewModel::class.java]
         handleRoomInvite(intent)
 
+        val initialState = viewModel.uiState.value
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
             useCompass = false
@@ -142,10 +143,9 @@ class MainActivity :
             a = 8
             depth = 24
             stencil = 8
-            numSamples = 0
+            numSamples = initialState.graphicsQuality.msaaSamples
         }
 
-        val initialState = viewModel.uiState.value
         kesifGame = KesifAdasiGame(
             roomCode = initialState.roomCode,
             selfUid = initialState.selfUid.ifEmpty { "local-player" },
@@ -395,6 +395,7 @@ private fun KesifAdasiRoot(
                 viewModel.openUpdateDialog()
             },
             onToggleAudio = viewModel::toggleAudio,
+            onSelectGraphicsQuality = viewModel::selectGraphicsQuality,
             updateState = updateState,
             onDismissError = viewModel::clearError
         )

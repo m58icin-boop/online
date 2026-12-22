@@ -151,6 +151,7 @@ class KesifAdasiGame(
     private lateinit var environment: Environment
     private lateinit var previewEnvironment: Environment
     private lateinit var sunLight: DirectionalShadowLight
+    private var configuredShadowResolution = 0
     private var diffuseIbl: Cubemap? = null
     private var specularIbl: Cubemap? = null
     private var brdfLut: Texture? = null
@@ -335,10 +336,19 @@ class KesifAdasiGame(
             set(ColorAttribute(ColorAttribute.AmbientLight, 0.50f, 0.56f, 0.65f, 1f))
             set(ColorAttribute(ColorAttribute.Fog, 0.56f, 0.82f, 0.94f, 1f))
             set(FogAttribute.createFog(18f, 110f, 1f))
-            sunLight = DirectionalShadowLight(1024, 1024, 96f, 96f, 1f, 180f).apply {
+            val shadowResolution = inputState.graphicsQuality.shadowMapResolution
+            sunLight = DirectionalShadowLight(
+                shadowResolution,
+                shadowResolution,
+                96f,
+                96f,
+                1f,
+                180f
+            ).apply {
                 set(1.0f, 0.94f, 0.80f, -0.52f, -0.78f, -0.45f)
                 setCenter(0f, 0f, 0f)
             }
+            configuredShadowResolution = shadowResolution
             add(sunLight)
             add(DirectionalLight().set(0.36f, 0.56f, 0.80f, 0.65f, -0.35f, 0.68f))
             add(PointLight().set(1.0f, 0.84f, 0.54f, 0f, 4.4f, 0f, 68f))
@@ -1295,6 +1305,11 @@ class KesifAdasiGame(
         cloudInstances.forEach { (inst, _) -> sceneManager.getRenderableProviders().add(inst) }
         sceneManager.setCamera(camera)
         sceneManager.update(Gdx.graphics.deltaTime)
+        val shadowResolution = inputState.graphicsQuality.shadowMapResolution
+        if (configuredShadowResolution != shadowResolution) {
+            sunLight.setShadowMapSize(shadowResolution, shadowResolution)
+            configuredShadowResolution = shadowResolution
+        }
         sunLight.setCenter(localPos.x, 0f, localPos.z)
         sceneManager.renderShadows()
         sceneManager.renderColors()

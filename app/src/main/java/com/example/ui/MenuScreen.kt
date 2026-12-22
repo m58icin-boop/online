@@ -36,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.game.GraphicsQuality
 import com.example.R
 import com.example.network.AvatarStyle
 import com.example.network.UpdateUiState
@@ -82,6 +84,7 @@ fun MenuScreen(
     onOpenGuide: () -> Unit,
     onOpenUpdates: () -> Unit,
     onToggleAudio: () -> Unit = {},
+    onSelectGraphicsQuality: (GraphicsQuality) -> Unit,
     updateState: UpdateUiState,
     onDismissError: () -> Unit
 ) {
@@ -398,6 +401,45 @@ fun MenuScreen(
                         Text(
                             text = "Boss ödülleri seviye, saldırı, zırh ve canını geliştirir.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            color = Color(0xFF4B6B7D)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("menu_graphics_quality"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Grafik kalitesi",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            color = DeepLagoonInk
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            GraphicsQuality.entries.forEach { quality ->
+                                FilterChip(
+                                    selected = state.graphicsQuality == quality,
+                                    onClick = { onSelectGraphicsQuality(quality) },
+                                    label = {
+                                        Text(
+                                            text = when (quality) {
+                                                GraphicsQuality.LOW -> "Düşük"
+                                                GraphicsQuality.MEDIUM -> "Orta"
+                                                GraphicsQuality.HIGH -> "Yüksek"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(
+                                        "graphics_quality_${quality.name.lowercase()}"
+                                    )
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Gölge ${state.graphicsQuality.shadowMapResolution}px · MSAA ${state.graphicsQuality.msaaSamples}×; MSAA yeniden açılışta uygulanır.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp),
                             color = Color(0xFF4B6B7D)
                         )
                     }

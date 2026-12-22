@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.GameHudSnapshot
 import com.example.game.GameInputState
+import com.example.game.GraphicsQuality
 import com.example.network.GameContentUpdateManager
 import com.example.network.GameContentUpdateState
 import com.example.network.GitHubReleaseInfo
@@ -44,6 +45,7 @@ data class AppUiState(
     val nickname: String = "Gezgin",
     val avatarId: Int = 0,
     val audioEnabled: Boolean = true,
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
     val heroGear: HeroGear = HeroGear(),
     val roomCode: String = "",
     val selfUid: String = "",
@@ -88,6 +90,7 @@ class AppViewModel @JvmOverloads constructor(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
             avatarId = AvatarStyle.normalizeId(prefs.getInt("avatarId", 0)),
             audioEnabled = prefs.getBoolean("audioEnabled", true),
+            graphicsQuality = GraphicsQuality.fromPreference(prefs.getString("graphicsQuality", null)),
             heroGear = initialGear,
             isCloudBackend = repository.isCloudBackend,
             backendNotice = repository.backendNotice
@@ -106,6 +109,7 @@ class AppViewModel @JvmOverloads constructor(
         gameInput.heroGear = initialGear
         gameInput.previewAvatarId = _uiState.value.avatarId
         gameInput.audioEnabled = _uiState.value.audioEnabled
+        gameInput.graphicsQuality = _uiState.value.graphicsQuality
         viewModelScope.launch {
             repository.ensureSignedIn().onSuccess { uid ->
                 _uiState.update { it.copy(selfUid = uid) }
@@ -218,6 +222,12 @@ class AppViewModel @JvmOverloads constructor(
         gameInput.triggerUiClick()
         prefs.edit().putBoolean("audioEnabled", enabled).apply()
         _uiState.update { it.copy(audioEnabled = enabled) }
+    }
+
+    fun selectGraphicsQuality(quality: GraphicsQuality) {
+        gameInput.graphicsQuality = quality
+        prefs.edit().putString("graphicsQuality", quality.name).apply()
+        _uiState.update { it.copy(graphicsQuality = quality) }
     }
 
     fun toggleQuickChat(show: Boolean) {
