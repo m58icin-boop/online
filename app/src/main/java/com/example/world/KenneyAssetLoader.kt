@@ -89,7 +89,11 @@ class KenneyAssetLoader(
     }
 
     fun loadTreeOrFallback(mapId: Int): LoadedModel {
-        val model = tryLoadGlb("models/BirchTree_1.glb")
+        val treePath = when (mapId) {
+            3 -> "models/nature/q-nature150-pinetree-autumn-2.glb"
+            else -> "models/BirchTree_1.glb"
+        }
+        val model = tryLoadGlb(treePath)
         if (model == null) {
             return LoadedModel(fallback.createPineTree(), isGltf = false)
         }
@@ -97,6 +101,7 @@ class KenneyAssetLoader(
         val foliageTint = when (mapId) {
             1 -> floatArrayOf(0.7f, 0.9f, 1f)
             2 -> floatArrayOf(1f, 0.58f, 0.38f)
+            3 -> floatArrayOf(0.74f, 0.88f, 0.67f)
             else -> null
         }
         if (foliageTint != null) {
@@ -111,7 +116,7 @@ class KenneyAssetLoader(
                 )
             }
         }
-        DebugLogBuffer.log("GFX", "Quaternius çevre modeli yüklendi: BirchTree_1.glb")
+        DebugLogBuffer.log("GFX", "Quaternius çevre modeli yüklendi: $treePath")
         return LoadedModel(model, isGltf = true)
     }
 
@@ -127,9 +132,14 @@ class KenneyAssetLoader(
         val tint = when (mapId) {
             1 -> com.badlogic.gdx.graphics.Color(0.55f, 0.72f, 0.9f, 1f)
             2 -> com.badlogic.gdx.graphics.Color(0.86f, 0.42f, 0.28f, 1f)
+            3 -> com.badlogic.gdx.graphics.Color(0.58f, 0.75f, 0.53f, 1f)
             else -> return
         }
-        val amount = if (mapId == 1) 0.18f else 0.12f
+        val amount = when (mapId) {
+            1 -> 0.18f
+            2 -> 0.12f
+            else -> 0.16f
+        }
         model.materials.forEach { material ->
             (material.get(ColorAttribute.Diffuse) as? ColorAttribute)?.color?.lerp(tint, amount)
         }

@@ -207,6 +207,48 @@ data class AvatarStyle(
                 activeSkillCooldownSec = 9f,
                 activeSkillDamageMultiplier = 2.0f,
                 activeSkillRange = 28f
+            ),
+            AvatarStyle(
+                id = 5,
+                labelTr = "İblis",
+                roleLabelTr = "Alev & Alan Hasarı",
+                skillNameTr = "Cehennem Yumruğu",
+                emoji = "😈",
+                bodyColorHex = 0xFFB91C1C,
+                hatColorHex = 0xFFEA580C,
+                modelFile = "models/enemies/q-toonshooter-b-demon.glb",
+                baseHp = 118,
+                baseArmor = 7,
+                baseAttack = 30,
+                attackRange = 7.5f,
+                attackCooldownSec = 0.82f,
+                critChance = 0.18f,
+                activeSkillNameTr = "Cehennem Yarığı",
+                activeSkillCooldownSec = 11f,
+                activeSkillDamageMultiplier = 2.2f,
+                activeSkillRange = 18f
+            ),
+            AvatarStyle(
+                id = 6,
+                labelTr = "Yaban Devi",
+                roleLabelTr = "Buz & Dayanıklılık",
+                skillNameTr = "Buz Yumruğu",
+                emoji = "❄️",
+                bodyColorHex = 0xFF38BDF8,
+                hatColorHex = 0xFFE0F2FE,
+                modelFile = "models/enemies/q-toonshooter-b-yeti.glb",
+                baseHp = 155,
+                baseArmor = 11,
+                baseAttack = 27,
+                attackRange = 6.5f,
+                attackCooldownSec = 0.92f,
+                critChance = 0.12f,
+                damageMitigation = 0.12f,
+                activeSkillNameTr = "Buzul Çarpması",
+                activeSkillCooldownSec = 12f,
+                activeSkillDamageMultiplier = 2.15f,
+                activeSkillRange = 10f,
+                activeSkillShieldSec = 2.5f
             )
         )
 
@@ -321,6 +363,10 @@ data class RoomMeta(
     val bossAttackRadius: Float = 0f,
     val bossAttackDamage: Int = 0
 ) {
+    companion object {
+        const val MAX_MAP_ID = 3
+    }
+
     val litCrystalCount: Int get() = Integer.bitCount(crystalMask and 0b1111)
     val isAllCrystalsLit: Boolean get() = (crystalMask and 0b1111) == 0b1111
     val isBossActive: Boolean get() = isAllCrystalsLit && bossHp > 0

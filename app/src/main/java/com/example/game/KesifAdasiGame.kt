@@ -737,8 +737,12 @@ class KesifAdasiGame(
         if (dashTimer > 0f) dashTimer = (dashTimer - dt).coerceAtLeast(0f)
         if (shakeTimer > 0f) shakeTimer = (shakeTimer - dt).coerceAtLeast(0f)
         if (attackCooldownTimer > 0f) attackCooldownTimer = (attackCooldownTimer - dt).coerceAtLeast(0f)
+        val heroStyle = AvatarStyle.byId(initialAvatarId)
         if (activeSkillCooldownTimer > 0f) {
             activeSkillCooldownTimer = (activeSkillCooldownTimer - dt).coerceAtLeast(0f)
+            if (activeSkillCooldownTimer <= 0f) {
+                effects3D.spawnSkillReady(localPos.x, 0.9f, localPos.z, heroStyle.bodyColorHex)
+            }
         }
         if (shieldTimer > 0f) shieldTimer = (shieldTimer - dt).coerceAtLeast(0f)
         if (selfAttackAnimTimer > 0f) selfAttackAnimTimer = (selfAttackAnimTimer - dt).coerceAtLeast(0f)
@@ -750,7 +754,6 @@ class KesifAdasiGame(
             if (combatToastTimer <= 0f) combatToastTr = null
         }
 
-        val heroStyle = AvatarStyle.byId(initialAvatarId)
         val currentGear = inputState.heroGear
         val heroMaxHp = currentGear.totalMaxHp(heroStyle)
         localHeroHp = localHeroHp.coerceIn(0, heroMaxHp)
@@ -1712,6 +1715,8 @@ class KesifAdasiGame(
             visual.modelPath.endsWith("/Wizard.glb") ||
                 visual.modelPath.endsWith("/Cleric.glb") -> listOf("Spell1", "Staff_Attack", "Attack", "Punch")
             visual.modelPath.endsWith("/Rogue.glb") -> listOf("Dagger_Attack", "Attack", "Punch")
+            visual.modelPath.contains("/q-toonshooter-b-") ->
+                if (attackId == 2) listOf("Weapon", "Punch") else listOf("Punch", "Weapon")
             attackId == 1 -> listOf("Sword_Attack", "Attack", "Punch")
             else -> listOf("Sword_Attack", "Attack", "Punch")
         }
@@ -1814,9 +1819,17 @@ class KesifAdasiGame(
                             "Spell1",
                             "Attack",
                             "Punch",
+                            "Weapon",
                             "Idle"
                         )
-                        desiredAnim == "Hit" -> availableAnimation(instance.model, "RecieveHit", "Hit_A", "Hit", "Idle")
+                        desiredAnim == "Hit" -> availableAnimation(
+                            instance.model,
+                            "RecieveHit",
+                            "HitReact",
+                            "Hit_A",
+                            "Hit",
+                            "Idle"
+                        )
                         desiredAnim == "Running_A" -> availableAnimation(instance.model, "Run", "Running_A", "Walk", "Walking_A", "Idle")
                         else -> "Idle"
                     }

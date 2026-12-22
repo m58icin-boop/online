@@ -296,6 +296,17 @@ class Effects3D {
                 addWarningRing(bossWarningModels[2], bossX, bossZ, 2.4f, 0.42f)
                 spawnBurst(bossX, 1.4f, bossZ, hatColorHex, count = 30, speed = 10f)
             }
+            5 -> {
+                addWarningRing(bossWarningModels[0], bossX, bossZ, 4.6f, 0.7f)
+                addWarningBeam(bossX, bossZ, 0.7f)
+                spawnBurst(bossX, 2.4f, bossZ, 0xFFE6452D, count = 42, speed = 8.8f)
+            }
+            6 -> {
+                addWarningRing(bossWarningModels[2], bossX, bossZ, 5.2f, 0.8f)
+                addWarningRing(heroShieldModel, heroX, heroZ, 3.2f, 0.72f)
+                spawnBurst(heroX, 1.2f, heroZ, 0xFF9BE7FF, count = 22, speed = 4.8f)
+                spawnBurst(bossX, 0.75f, bossZ, 0xFF7DD3FC, count = 38, speed = 8.2f)
+            }
             else -> {
                 for (strike in -1..1) {
                     val strikeX = bossX + strike * 2f
@@ -304,6 +315,11 @@ class Effects3D {
                 }
             }
         }
+    }
+
+    fun spawnSkillReady(x: Float, y: Float, z: Float, colorHex: Long) {
+        addWarningRing(heroShieldModel, x, z, 2.25f, 0.72f)
+        spawnBurst(x, y, z, colorHex, count = 16, speed = 3.6f)
     }
 
     private fun addWarningBeam(x: Float, z: Float, duration: Float) {

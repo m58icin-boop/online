@@ -481,7 +481,7 @@ class FirebaseRoomService(
         "code" to m.code,
         "hostUid" to m.hostUid,
         "status" to m.status.wire,
-        "mapId" to m.mapId.coerceIn(0, 2),
+        "mapId" to m.mapId.coerceIn(0, RoomMeta.MAX_MAP_ID),
         "playerCount" to m.playerCount.coerceIn(0, 4),
         "crystalMask" to m.crystalMask.coerceIn(0, 15),
         "bridgeMask" to m.bridgeMask.coerceIn(0, 15),
@@ -510,7 +510,8 @@ class FirebaseRoomService(
         code = snap.child("code").getValue(String::class.java).orEmpty(),
         hostUid = snap.child("hostUid").getValue(String::class.java).orEmpty(),
         status = RoomStatus.fromWire(snap.child("status").getValue(String::class.java)),
-        mapId = (snap.child("mapId").getValue(Long::class.java) ?: 0L).toInt().coerceIn(0, 2),
+        mapId = (snap.child("mapId").getValue(Long::class.java) ?: 0L).toInt()
+            .coerceIn(0, RoomMeta.MAX_MAP_ID),
         playerCount = (snap.child("playerCount").getValue(Long::class.java) ?: 0L).toInt(),
         crystalMask = (snap.child("crystalMask").getValue(Long::class.java) ?: 0L).toInt(),
         bridgeMask = (snap.child("bridgeMask").getValue(Long::class.java) ?: 0L).toInt(),

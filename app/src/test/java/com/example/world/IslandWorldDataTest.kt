@@ -28,6 +28,9 @@ class IslandWorldDataTest {
             IslandWorldData.selectMap(2)
             assertEquals(2, IslandWorldData.activeMap.id)
 
+            IslandWorldData.selectMap(3)
+            assertEquals(3, IslandWorldData.activeMap.id)
+
             IslandWorldData.selectMap(0)
             assertEquals(defaultPlatforms, IslandWorldData.platforms)
         } finally {
@@ -129,6 +132,9 @@ class IslandWorldDataTest {
             assertNotEquals(layouts[0], layouts[1])
             assertNotEquals(layouts[1], layouts[2])
             assertNotEquals(layouts[0], layouts[2])
+            assertNotEquals(layouts[0], layouts[3])
+            assertNotEquals(layouts[1], layouts[3])
+            assertNotEquals(layouts[2], layouts[3])
         } finally {
             IslandWorldData.selectMap(0)
         }
@@ -153,6 +159,7 @@ class IslandWorldDataTest {
 
             assertNotEquals(landmarkLayouts[0], landmarkLayouts[1])
             assertNotEquals(landmarkLayouts[1], landmarkLayouts[2])
+            assertTrue(landmarkLayouts[3].all { it.startsWith("models/nature/") })
         } finally {
             IslandWorldData.selectMap(0)
         }

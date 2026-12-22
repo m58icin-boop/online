@@ -10,6 +10,7 @@ import com.example.network.GameContentUpdateManager
 import com.example.network.GameContentUpdateState
 import com.example.network.GitHubReleaseInfo
 import com.example.network.GitHubUpdateManager
+import com.example.network.AvatarStyle
 import com.example.network.HeroGear
 import com.example.network.LootSummary
 import com.example.network.OpenRoomInfo
@@ -85,7 +86,7 @@ class AppViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(
         AppUiState(
             nickname = prefs.getString("nickname", "Gezgin") ?: "Gezgin",
-            avatarId = prefs.getInt("avatarId", 0).coerceIn(0, 4),
+            avatarId = prefs.getInt("avatarId", 0).coerceIn(0, AvatarStyle.ALL.lastIndex),
             audioEnabled = prefs.getBoolean("audioEnabled", true),
             heroGear = initialGear,
             isCloudBackend = repository.isCloudBackend,
@@ -195,7 +196,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun selectAvatar(id: Int) {
-        val safe = id.coerceIn(0, 4)
+        val safe = id.coerceIn(0, AvatarStyle.ALL.lastIndex)
         gameInput.previewAvatarId = safe
         gameInput.triggerPreviewAction()
         _uiState.update { it.copy(avatarId = safe) }

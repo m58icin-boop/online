@@ -683,6 +683,7 @@ fun GameHudOverlay(
                 ActiveSkillButton(
                     labelTr = hud.activeSkillNameTr,
                     cooldownRemaining = hud.activeSkillCooldownRemaining,
+                    cooldownTotalSec = hud.activeSkillCooldownSec,
                     enabled = hud.bossActive && hud.activeSkillCooldownRemaining <= 0f,
                     onClick = onSkillPressed
                 )

@@ -4,6 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,7 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -201,11 +212,26 @@ fun ActionRoleButton(
 fun ActiveSkillButton(
     labelTr: String,
     cooldownRemaining: Float,
+    cooldownTotalSec: Float,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ready = cooldownRemaining <= 0f
+    val progress by animateFloatAsState(
+        targetValue = skillCooldownProgress(cooldownRemaining, cooldownTotalSec),
+        animationSpec = tween(durationMillis = 120, easing = LinearEasing),
+        label = "skillCooldownProgress"
+    )
+    val readyPulse by rememberInfiniteTransition(label = "skillReadyPulse").animateFloat(
+        initialValue = 1f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 720),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skillReadyScale"
+    )
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -217,24 +243,67 @@ fun ActiveSkillButton(
             .size(82.dp)
             .testTag("game_skill_button")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Text(text = "✨", fontSize = 23.sp)
-            Text(
-                text = if (ready) labelTr else "${cooldownRemaining.toInt() + 1} sn",
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
-                color = CloudCream,
-                textAlign = TextAlign.Center,
-                maxLines = 2
-            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 5.dp.toPx()
+                val radius = size.minDimension / 2f - strokeWidth
+                val diameter = radius * 2f
+                val topLeft = Offset(
+                    (size.width - diameter) / 2f,
+                    (size.height - diameter) / 2f
+                )
+                drawCircle(
+                    color = CloudCream.copy(alpha = 0.24f),
+                    radius = radius,
+                    style = Stroke(width = strokeWidth)
+                )
+                drawArc(
+                    color = if (enabled) SunAmber else CloudCream.copy(alpha = 0.72f),
+                    startAngle = -90f,
+                    sweepAngle = progress * 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = Size(diameter, diameter),
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "✨",
+                    fontSize = 23.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val scale = if (ready && enabled) readyPulse else 1f
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                )
+                Text(
+                    text = if (ready) labelTr else "${cooldownRemaining.toInt() + 1} sn",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
+                    color = CloudCream,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
+                )
+            }
         }
     }
 }
+
+internal fun skillCooldownProgress(remainingSec: Float, cooldownSec: Float): Float =
+    if (cooldownSec <= 0f) {
+        1f
+    } else {
+        ((cooldownSec - remainingSec.coerceAtLeast(0f)) / cooldownSec).coerceIn(0f, 1f)
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

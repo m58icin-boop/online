@@ -149,6 +149,10 @@ object IslandWorldData {
         MapOption(
             2, "Kızıl Krater", "Geniş lav düzlükleri ve parçalanmış kaldera",
             0xFFC65B41, 3.8f, 3.6f, 0xFF795B50, 0.30f, "Kalderanın Kalbi"
+        ),
+        MapOption(
+            RoomMeta.MAX_MAP_ID, "Sisli Karaçamlar", "Sonbahar ormanları ve yosunlu kadim geçitler",
+            0xFF69795F, 3.9f, 4.0f, 0xFF4F6854, 0.32f, "Karaçamların Fısıltısı"
         )
     )
 
@@ -490,6 +494,12 @@ object IslandWorldData {
                     x > 20f -> 0f to 9f
                     else -> 0f to 0f
                 }
+                3 -> when {
+                    x < -20f -> 0f to 8.5f
+                    z < -20f -> 7.5f to 0f
+                    x > 20f -> 0f to -8.5f
+                    else -> 0f to 0f
+                }
                 else -> 0f to 0f
             }
             return (x + offsetX) * map.scaleX to (z + offsetZ) * map.scaleZ
@@ -497,7 +507,11 @@ object IslandWorldData {
         fun tint(color: Long) = tintHex(color, map.tintHex, map.tintAmount)
         fun prop(item: PropPlacement): PropPlacement {
             val (x, z) = point(item.x, item.z)
-            val treeScale = if (map.id == 0) 1f else 1.12f
+            val treeScale = when (map.id) {
+                0 -> 1f
+                3 -> 1.2f
+                else -> 1.12f
+            }
             return item.copy(
                 x = x,
                 z = z,
@@ -517,6 +531,12 @@ object IslandWorldData {
                 PropPlacement(18f, -5f, 1.3f, 80f, false),
                 PropPlacement(-18f, 5f, 1.35f, 150f, false),
                 PropPlacement(18f, 5f, 1.5f, 240f, false)
+            )
+            3 -> listOf(
+                PropPlacement(-16f, -6f, 1.45f, 25f, false),
+                PropPlacement(16f, -6f, 1.3f, 85f, false),
+                PropPlacement(-16f, 6f, 1.35f, 155f, false),
+                PropPlacement(16f, 6f, 1.5f, 245f, false)
             )
             else -> emptyList()
         }
@@ -558,6 +578,7 @@ object IslandWorldData {
         val bridgeNames = when (map.id) {
             1 -> listOf("Buz Yarığı", "Fırtına Geçidi", "Donmuş Raf")
             2 -> listOf("Kül Kemer", "Magma Geçidi", "Lav Sırtı")
+            3 -> listOf("Karaçam Geçidi", "Sisli Vadi", "Yitik Köprü")
             else -> listOf("Zümrüt Köprüsü", "Safir Köprüsü", "Yakut Köprüsü")
         }
         val crystalNamesAndColors: List<Pair<String, Long>> = when (map.id) {
@@ -572,6 +593,12 @@ object IslandWorldData {
                 "Magma Kristali" to 0xFFFF4D42,
                 "Alev Kalbi" to 0xFFE83E2F,
                 "Kaldera Kristali" to 0xFFFFC145
+            )
+            3 -> listOf(
+                "Sis Çekirdeği" to 0xFF8CDBA5,
+                "Karaçam Rünü" to 0xFF67C5A4,
+                "Yosun Kalbi" to 0xFFB7DE78,
+                "Sonbahar Mührü" to 0xFFF6A65C
             )
             else -> emptyList()
         }
@@ -589,6 +616,13 @@ object IslandWorldData {
                 VillageLandmark("models/village/Mill.glb", -12f, 11f, 2.8f, 90f),
                 VillageLandmark("models/village/Bell_Tower.glb", 12f, 11f, 2.8f, -35f),
                 VillageLandmark("models/village/Inn.glb", 0f, -14f, 2.4f, 180f)
+            )
+            3 -> listOf(
+                VillageLandmark("models/nature/q-nature150-willow-2.glb", -12f, -11f, 0.92f, 18f),
+                VillageLandmark("models/nature/q-nature150-birchtree-dead-2.glb", 12f, -11f, 1.2f, -22f),
+                VillageLandmark("models/nature/q-nature150-rock-moss-1.glb", -12f, 11f, 2.1f, 90f),
+                VillageLandmark("models/nature/q-nature150-pinetree-autumn-2.glb", 12f, 11f, 0.9f, -35f),
+                VillageLandmark("models/nature/q-nature150-willow-2.glb", 0f, -14f, 0.76f, 180f)
             )
             else -> listOf(
                 VillageLandmark("models/village/House_1.glb", -12f, -11f, 3.1f, 18f),

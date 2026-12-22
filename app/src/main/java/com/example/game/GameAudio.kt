@@ -54,6 +54,8 @@ class GameAudio(private val inputState: GameInputState) {
             2 -> "beltHandle1"
             3 -> "knifeSlice"
             4 -> "drawKnife1"
+            5 -> "bookFlip1"
+            6 -> "chop"
             else -> "drawKnife1"
         }
         play(sound, 0.55f)

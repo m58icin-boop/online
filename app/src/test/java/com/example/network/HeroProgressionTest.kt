@@ -10,8 +10,10 @@ class HeroProgressionTest {
     fun playableClassesUseDistinctReplacementRpgModels() {
         val modelPaths = AvatarStyle.ALL.map { it.modelFile }
 
-        assertEquals(5, modelPaths.toSet().size)
-        assertTrue(modelPaths.all { it.startsWith("models/rpg/") })
+        assertEquals(7, modelPaths.toSet().size)
+        assertTrue(modelPaths.all { it.startsWith("models/") })
+        assertEquals("models/enemies/q-toonshooter-b-demon.glb", AvatarStyle.byId(5).modelFile)
+        assertEquals("models/enemies/q-toonshooter-b-yeti.glb", AvatarStyle.byId(6).modelFile)
     }
 
     @Test
